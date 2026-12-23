@@ -1,0 +1,15 @@
+[package]
+name = "lapse-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["std", "now"] }
+
+[dev-dependencies]
+chrono-tz = "0.10"
+
+[lints.rust]
+unsafe_code = "forbid"
