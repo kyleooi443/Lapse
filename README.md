@@ -73,6 +73,7 @@ To move, update or remove Lapse on Windows, first choose **Stop watching** in Se
 | `crates/lapse-popup` | The popup that asks |
 | `crates/lapse-agent` | The part that the system starts |
 | `apps/desktop` | The window, built with Tauri and React |
+| `landing` | The landing page |
 | `brand` | The logo, icons, colors and [how to use them](brand/README.md) |
 
 Run the tests:

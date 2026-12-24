@@ -1,2 +1,6 @@
 /target
 .DS_Store
+.vercel
+/brand/film/assets
+/brand/film/index.html
+/brand/film/lapse-raw.mp4

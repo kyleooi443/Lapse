@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lapse: decide now, forget it later</title>
+<meta name="description" content="Lapse asks how long you need each new file. When the time is up, it moves to the Trash or Recycle Bin.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" href="dots.ttf" as="font" type="font/ttf" crossorigin>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* An original 5 x 7 dot font, drawn for this page. */
+@font-face { font-family: "Lapse Dots"; src: url(dots.ttf) format("truetype"); font-display: swap; }
+:root {
+  --bg: #fff; --text: #0a0a0c; --soft: #55585f; --line: rgb(0 0 0 / .13);
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+  --ui: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--text); font: 1rem/1.6 var(--mono); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; border-radius: .25rem; }
+a { color: inherit; text-underline-offset: .25em; }
+
+section { display: flex; flex-direction: column; align-items: center; padding: clamp(4rem, 12svh, 8rem) 1.25rem; }
+h1, h2 { font-family: "Lapse Dots", var(--mono); font-weight: 400; line-height: 1.16; text-align: center; }
+h2 { font-size: clamp(2rem, 4.4vw, 3.25rem); }
+
+.first { min-height: 100svh; padding-block: clamp(1.25rem, 3svh, 2.5rem) 1rem; text-align: center; }
+/* Files made of the same characters as the ground. They sit close in, pass behind the words and crumble at the bottom. */
+.first { position: relative; }
+.first > canvas { position: absolute; z-index: -2; left: 0; bottom: 0; width: 100%; height: 100%; pointer-events: none; }
+.drift { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; }
+.drift span { position: absolute; left: var(--l); top: var(--t); width: var(--w); animation: drift var(--s) ease-in-out infinite; }
+.drift canvas { position: static; display: block; width: 100%; height: auto; aspect-ratio: 1; filter: blur(.5px); transition: translate .9s cubic-bezier(.2, .7, .2, 1); }
+@media (max-width: 64rem) { .drift .wide { display: none; } }
+@keyframes drift {
+  0%, 100% { translate: 0 -1.25rem; rotate: -5deg; }
+  25% { translate: 1.5rem .25rem; rotate: 3deg; }
+  50% { translate: .25rem 1.5rem; rotate: 6deg; }
+  75% { translate: -1.5rem .25rem; rotate: -1deg; }
+}
+.logo { display: block; height: 2.25rem; width: auto; margin-top: auto; }
+h1 { margin-top: clamp(1.25rem, 4.6svh, 2.75rem); font-size: clamp(1.75rem, min(5.4vw, 9svh), 5rem); }
+h1 span { display: block; }
+.lede { max-width: 35rem; margin-top: clamp(.75rem, 2.4svh, 1.5rem); text-wrap: balance; }
+.get { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .375rem 1.125rem; margin-top: clamp(.875rem, 2.6svh, 1.625rem); font-size: .9375rem; }
+.button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .5rem 1.375rem; border-radius: 10rem; background: var(--text); color: #fff; font-weight: 600; text-decoration: none; }
+.button:hover { background: #2c2e33; }
+
+/* A sample of the popup: one flat card, with its choices split by thin lines. */
+.popup { width: min(100%, 25.5rem); min-width: 0; margin: clamp(1.5rem, 6svh, 3.5rem) 0 auto; padding: 0; border: 0; border-radius: 1.25rem; background: rgb(255 255 255 / .76); box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1.25rem 2.5rem -1rem rgb(0 0 0 / .22); -webkit-backdrop-filter: blur(.75rem); backdrop-filter: blur(.75rem); overflow: hidden; font: 1rem/1.35 var(--ui); text-align: left; }
+.note { display: flex; align-items: center; gap: .875rem; padding: .875rem .75rem .875rem 1.125rem; }
+.note img { display: block; flex: none; width: auto; height: 2rem; }
+.note div { flex: 1; min-width: 0; }
+.note b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.note p { color: #4a4d54; font-size: .9375rem; }
+.later { flex: none; min-height: 2.75rem; padding: 0 .5rem; border: 0; background: none; color: #4a4d54; font: .9375rem var(--ui); cursor: pointer; }
+.later:hover { color: #000; }
+.times { display: grid; grid-template-columns: repeat(4, 1fr); }
+.times label { position: relative; display: flex; align-items: center; justify-content: center; min-height: 3rem; border: solid rgb(0 0 0 / .12); border-width: 1px 0 0 1px; color: #1d1d1f; font-size: .9375rem; white-space: nowrap; }
+.times label:first-of-type { border-left: 0; }
+.times label:hover { background: rgb(0 0 0 / .04); }
+.times label:has(:checked) { background: rgb(0 0 0 / .11); color: #000; font-weight: 600; }
+.times label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: -4px; border-radius: .375rem; }
+.times input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; opacity: 0; cursor: pointer; }
+@media (min-width: 48rem) { .popup { width: 33rem; } }
+
+.next { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 2.75rem; margin-top: clamp(.75rem, 3svh, 2rem); padding: .25rem 1rem; font-size: .875rem; color: var(--text); text-decoration: none; }
+.next svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.next:hover { text-decoration: underline; }
+
+/* Demo, questions and footer share one left edge. */
+.row { width: min(100%, 66rem); }
+#demo { padding-top: clamp(4rem, 9svh, 6rem); }
+.row h2 { text-align: left; }
+#demo video { display: block; width: 100%; height: auto; margin-block: clamp(1.5rem, 4svh, 2.5rem) 1rem; border-radius: 1rem; box-shadow: 0 0 0 1px var(--line); }
+#demo p { max-width: 44rem; color: var(--soft); font-size: .9375rem; }
+
+.faq { border-bottom: 1px solid var(--line); }
+@media (min-width: 60rem) {
+  #faq .row { display: grid; grid-template-columns: 1fr 40rem; gap: 2rem; align-items: start; }
+  #faq h2 { position: sticky; top: 3rem; }
+}
+@media (max-width: 59.99rem) { .faq { margin-top: 2rem; } }
+details { border-top: 1px solid var(--line); }
+summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; padding-block: 1rem; font-weight: 500; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; flex: none; width: .5625rem; height: .5625rem; margin-right: .25rem; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.1875rem; transition: rotate .25s, translate .25s; }
+[open] summary::after { rotate: 225deg; translate: 0 .125rem; }
+summary:hover::after { border-color: var(--text); }
+details > :not(summary) { max-width: 40rem; margin-bottom: .75rem; color: #33353a; }
+details > :last-child { margin-bottom: 1.5rem; }
+details a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+details code { font: inherit; color: var(--text); overflow-wrap: anywhere; }
+
+footer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1.5rem 2rem; max-width: 68.5rem; margin-inline: auto; padding: 2rem 1.25rem 3rem; font-size: .9375rem; }
+footer img { display: block; height: 2.25rem; width: auto; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; justify-content: end; }
+footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+footer .button { justify-self: end; }
+footer p { color: var(--soft); }
+
+@media (max-width: 40rem) {
+  body { font-size: .9375rem; }
+  /* On phones the headline, button and popup share one column width. */
+  .drift span { left: var(--pl); top: var(--pt); width: calc(var(--w) * .7); }
+  .logo { height: 2rem; }
+  h1 { font-size: min(10.8vw, 3.25rem); line-height: 1.12; }
+  .lede { max-width: 31ch; }
+  .get { flex-direction: column; gap: .75rem; width: min(100%, 25.5rem); margin-top: 1.5rem; }
+  .button { justify-content: center; width: 100%; min-height: 3.125rem; font-size: 1rem; }
+  .get span { color: #4a4d54; font-size: .875rem; }
+  .popup { margin-top: clamp(1.5rem, 4svh, 2.25rem); }
+  /* Room for a two-line answer, so the popup keeps its height when you pick a time. */
+  .note { min-height: 5.75rem; }
+  .times { grid-template-columns: 1fr 1fr; }
+  .times label:nth-of-type(odd) { border-left: 0; }
+  h2 { font-size: min(8.6vw, 2.75rem); }
+  #demo { padding-block: 5rem 3rem; }
+  #faq { padding-block: 3rem 4rem; }
+  footer { grid-template-columns: 1fr; padding-block: 1rem 3rem; }
+  footer .button { justify-self: stretch; }
+  footer nav { flex-direction: column; }
+  footer nav a { align-self: start; }
+}
+html:not(.js) :is(.times, .later) { display: none; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <section class="first">
+    <canvas aria-hidden="true"></canvas>
+    <div class="drift" aria-hidden="true">
+      <span style="--l:calc(50% - min(18.5rem, 34vw));--t:14%;--w:11rem;--s:11s;--pl:-2%;--pt:8.5%"><canvas data-file="page" data-turn="-14"></canvas></span>
+      <span style="--l:calc(50% + min(12.5rem, 13vw));--t:34%;--w:13rem;--s:14s;animation-delay:-5s;--pl:59%;--pt:22.5%"><canvas data-file="photo" data-turn="11"></canvas></span>
+      <span class="wide" style="--l:calc(50% - 22.5rem);--t:66%;--w:11rem;--s:12.5s;animation-delay:-9s;--pl:0;--pt:0"><canvas data-file="folder" data-turn="-8"></canvas></span>
+    </div>
+    <img class="logo" data-quiet src="lockup.svg" width="154" height="48" alt="Lapse">
+    <h1 data-quiet><span>Decide now.</span> <span>Forget it later.</span></h1>
+    <p class="lede" data-quiet>When a file lands in Downloads, pick when it should go. Lapse moves it to the Trash or Recycle Bin for you.</p>
+    <div class="get" data-quiet><a class="button" href="https://github.com/kyleooi443/Lapse#get-lapse">Get Lapse on GitHub</a><span>Early test version</span></div>
+
+    <fieldset class="popup" aria-label="Try the Lapse popup">
+      <div class="note">
+        <img src="img/picture.svg" width="32" height="32" alt="">
+        <div><b>basura.png</b><p role="status">When should it go?</p></div>
+        <button type="button" class="later">Not now</button>
+      </div>
+      <div class="times">
+        <label><input type="radio" name="keep" value="1">1 day</label>
+        <label><input type="radio" name="keep" value="7">7 days</label>
+        <label><input type="radio" name="keep" value="30">30 days</label>
+        <label><input type="radio" name="keep" value="never">Never expire</label>
+      </div>
+    </fieldset>
+
+    <a class="next" href="#demo" data-quiet>Watch the video<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></a>
+  </section>
+
+  <section id="demo">
+    <div class="row">
+      <h2>It asks right away.</h2>
+      <video src="lapse.mp4" poster="img/poster.jpg" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Lapse in 22 seconds" aria-describedby="film"></video>
+      <p id="film">You download basura.png and forget it. Lapse asks how long to keep it. You pick 7 days, the days run out, and it moves to the Trash or Recycle Bin. The seven days are sped up.</p>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="row">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details open><summary>Does Lapse delete my files?</summary><p>No. It only moves them to the Trash or Recycle Bin. You can restore a file until the Trash or Recycle Bin is emptied.</p></details>
+      <details><summary>What if I change my mind?</summary><p>Open the Lapse window. You can pick a new time, choose your own date, or keep the file for good.</p></details>
+      <details><summary>What if the file changed, or my computer was off?</summary><p>Lapse asks you first. It does this when a file changed after you chose, or when its time passed while the computer was off.</p></details>
+      <details><summary>What happens to files already in Downloads?</summary><p>They stay where they are, unless you schedule them.</p></details>
+      <details><summary>Does it cost anything or need an account?</summary><p>No. Lapse is free and open source. There is no account and no browser extension. Your files and their names stay on your computer.</p></details>
+      <details><summary>Does it run all the time?</summary><p>On a Mac, no. macOS starts Lapse only for a new file or a deadline.</p><p>On Windows, a small program waits in the background and starts when you sign in.</p></details>
+      <details><summary>How do I get it on a Mac?</summary><p>For now, you build it yourself. You need a Mac with Apple silicon, macOS 14 or later, Node.js 24 and Rust. So far, Lapse has only been tried on macOS 27.</p><p><a href="https://github.com/kyleooi443/Lapse#mac">Read the Mac steps on GitHub</a></p></details>
+      <details><summary>How do I get it on Windows?</summary><p>Sign in to GitHub, download the newest Windows build, extract the whole zip and open <code>Lapse.exe</code>. The Windows version is still in testing.</p><p><a href="https://github.com/kyleooi443/Lapse#windows">Read the Windows steps on GitHub</a></p></details>
+      <details><summary>What can’t it do yet?</summary><p>Lapse watches only your Downloads folder. It does not run on Intel Macs. On Windows, it does not ask about files that you move into Downloads from the same drive.</p><p>It is an early test version and is not signed, so your system may warn you when you open it.</p></details>
+    </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <img src="lockup.svg" width="154" height="48" alt="Lapse" loading="lazy">
+  <a class="button" href="https://github.com/kyleooi443/Lapse#get-lapse">Get Lapse on GitHub</a>
+  <p>Early test version for Mac and Windows.</p>
+  <nav aria-label="Footer">
+    <a href="https://github.com/kyleooi443/Lapse">Code on GitHub</a>
+    <a href="https://github.com/kyleooi443/Lapse/issues">Report a problem</a>
+    <a href="https://github.com/kyleooi443/Lapse/blob/main/LICENSE">MIT license</a>
+  </nav>
+</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const first = $('.first');
+const bin = /Win/.test(navigator.userAgent) ? 'Recycle Bin' : 'Trash';
+
+// Orange marks time. It passes across the screen until you pick, then waits under your choice.
+let picked = null, never = false;
+function answer(words, label = null, stays = false) {
+  $('.note p').textContent = words;
+  picked = label;
+  never = stays;
+  if (calm.matches) draw(9000);
+}
+$('.times').addEventListener('change', ({ target }) => {
+  const days = Number(target.value);
+  if (!days) return answer('It never expires.', null, true);
+  const now = new Date(), end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days);
+  answer(`Moves to ${bin} on ${end.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}.`, target.parentElement);
+});
+$('.later').addEventListener('click', () => {
+  const choice = $('.times :checked');
+  if (choice) choice.checked = false;
+  answer('Nothing scheduled. It stays.');
+});
+
+// The ground of characters. It thins out to nothing as it rises.
+const canvas = $('.first > canvas'), pen = canvas.getContext('2d');
+const CHARS = '.:-=+*08S#', W = 9, H = 15, LEVELS = 8, TINTS = 5;
+const quiet = [...document.querySelectorAll('[data-quiet]')];
+const ease = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+let wide = 0, high = 0, spot = 0, heat = 0, before = 0;
+
+function fit() {
+  const sharp = Math.min(devicePixelRatio, 2);
+  [wide, high] = [first.clientWidth, first.clientHeight];
+  canvas.width = wide * sharp;
+  canvas.height = high * sharp;
+  pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+  pen.font = '11px ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace';
+  pen.textBaseline = 'top';
+  document.querySelectorAll('[data-file]').forEach(drawFile);
+}
+
+// Each file is a few flat shapes on a 100 x 100 sheet: [darkness, path].
+const FILES = {
+  page: [[.4, 'M20 4h38l22 22v70H20Z'], [.75, 'M58 4l22 22H58Z'], [1, 'M30 42h40v6H30ZM30 57h40v6H30ZM30 72h24v6H30Z']],
+  photo: [[.4, 'M4 16h92v68H4Z'], [.12, 'M11 23h78v54H11Z'], [.9, 'm11 77v-12l22-24 18 20 13-12 25 24v4Z']],
+  folder: [[.9, 'M6 20h32l9 10h47v14H6Z'], [.45, 'M6 40h88v42H6Z']],
+};
+function drawFile(sheet) {
+  const size = sheet.clientWidth, sharp = Math.min(devicePixelRatio, 2);
+  if (!size) return;
+  const small = size < 150, FW = small ? 4 : 6, FH = small ? 5.5 : 8;
+  const cols = Math.floor(size / FW), rows = Math.floor(size / FH), fine = 6;
+  const shape = new OffscreenCanvas(cols * fine, rows * fine).getContext('2d', { willReadFrequently: true });
+  shape.scale(cols * fine / 100, rows * fine / 100);
+  shape.translate(50, 50); shape.rotate(sheet.dataset.turn * Math.PI / 180); shape.scale(.8, .8); shape.translate(-50, -50);
+  for (const [dark, path] of FILES[sheet.dataset.file]) { const v = 255 * dark; shape.fillStyle = `rgb(${v} ${v} ${v})`; shape.fill(new Path2D(path)); }
+  const dots = shape.getImageData(0, 0, cols * fine, rows * fine).data;
+  sheet.width = sheet.height = size * sharp;
+  const ink = sheet.getContext('2d');
+  ink.scale(sharp, sharp);
+  ink.font = `${small ? 5.5 : 8}px ui-monospace, "SF Mono", "Cascadia Mono", Consolas, Menlo, monospace`;
+  ink.textBaseline = 'top';
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+    let tone = 0;
+    for (let y = 0; y < fine; y++) for (let x = 0; x < fine; x++) tone += dots[((row * fine + y) * cols * fine + col * fine + x) * 4];
+    tone /= 255 * fine * fine;
+    const roll = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453, grain = roll - Math.floor(roll);
+    const whole = 1 - ease(.45, .95, row / rows);
+    if (tone < .05 || grain > whole * 1.3) continue;
+    ink.fillStyle = `rgb(70 72 80 / ${(.14 + tone * .4) * (.35 + .65 * whole)})`;
+    ink.fillText(CHARS[Math.min(9, Math.floor(tone * 8 + grain * 2))], col * FW, row * FH);
+  }
+}
+
+// With a mouse, the files also lean away from the pointer, each by its own amount.
+const files = [...document.querySelectorAll('.drift canvas')];
+first.addEventListener('pointermove', (e) => {
+  if (calm.matches || e.pointerType !== 'mouse') return;
+  const x = e.clientX / wide - .5, y = e.clientY / innerHeight - .5;
+  files.forEach((file, i) => { const far = [-34, -52, -26][i]; file.style.translate = `${x * far}px ${y * far}px`; });
+});
+
+function draw(time) {
+  // Follows real time, so slow computers reach your choice just as soon.
+  const step = 1 - Math.exp(-Math.max(0, time - before) / 600);
+  before = time;
+  const t = time / 1000, box = first.getBoundingClientRect();
+  const choice = picked?.getBoundingClientRect();
+  const reach = Math.max(110, wide * .12);
+  const goal = choice ? choice.x + choice.width / 2 : calm.matches ? wide / 2 : (t * 45 + wide * .2 + reach * 2) % (wide + reach * 4) - reach * 2;
+  const jump = calm.matches || (!choice && Math.abs(goal - spot) > wide);
+  spot = jump ? goal : spot + (goal - spot) * step;
+  heat = calm.matches ? Number(!never) : heat + (Number(!never) - heat) * step;
+  const calmSpots = quiet.map((el) => el.getBoundingClientRect());
+  const groups = new Map();
+  for (let col = 0; col * W < wide; col++) {
+    const x = col * W, side = Math.abs(x / wide - .5) * 2;
+    const near = Math.exp(-(((x - spot) / reach) ** 2)) * heat;
+    const tall = high * (.13 + .2 * side ** 2 + .035 * Math.sin(x * .006 + t * .13) + .02 * Math.sin(x * .017 - t * .21) + .13 * near);
+    for (let y = high - H; y > high - tall; y -= H) {
+      const row = Math.round(y / H), depth = 1 - (high - y) / tall;
+      const roll = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453;
+      const grain = Math.sin((roll - Math.floor(roll)) * 6.283 + t * .5) * .5 + .5;
+      if (grain > depth * 1.9) continue;
+      let room = 1;
+      for (const b of calmSpots) {
+        const away = Math.hypot(Math.max(b.left - box.x - x - W, 0, x - b.right + box.x), Math.max(b.top - box.y - y - H, 0, y - b.bottom + box.y));
+        room = Math.min(room, ease(4, 40, away));
+      }
+      const level = Math.min(LEVELS, Math.ceil(depth * room * LEVELS));
+      if (level < 1) continue;
+      const key = level * 10 + Math.round(near * (TINTS - 1));
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(CHARS[Math.min(9, Math.floor(depth * 8 + grain * 2.5))], x, y);
+    }
+  }
+  pen.clearRect(0, 0, wide, high);
+  for (const [key, cells] of groups) {
+    const tint = (key % 10) / (TINTS - 1), level = Math.floor(key / 10) / LEVELS;
+    pen.fillStyle = `rgb(${70 + 170 * tint} ${72 + 53 * tint} ${80 - 60 * tint} / ${level * (.42 + .5 * tint)})`;
+    for (let i = 0; i < cells.length; i += 3) pen.fillText(cells[i], cells[i + 1], cells[i + 2]);
+  }
+}
+
+let last = 0, running = false;
+function loop(time) {
+  if (calm.matches || scrollY > high) { running = false; return; }
+  if (time - last > 60) { last = time; draw(time); }
+  requestAnimationFrame(loop);
+}
+function start() {
+  if (calm.matches) return draw(9000);
+  if (!running) { running = true; requestAnimationFrame(loop); }
+}
+new ResizeObserver(() => { fit(); draw(calm.matches ? 9000 : performance.now()); }).observe(first);
+addEventListener('scroll', () => { if (!running && !calm.matches && scrollY <= high) start(); }, { passive: true });
+calm.addEventListener('change', start);
+fit(); start();
+</script>
+</body>
+</html>

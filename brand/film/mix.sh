@@ -1,0 +1,1 @@
+ffmpeg -y -v error -i lapse-raw.mp4 -i assets/music.wav -filter_complex "[0:a]aresample=48000,volume=0.5[fx];[1:a]volume=0.8[mu];[fx][mu]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.8:level=0[a]" -map 0:v -map "[a]" -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart "$1"
