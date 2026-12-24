@@ -45,6 +45,18 @@ struct State {
     scale: f32,
 }
 
+impl State {
+    /// The first answer counts.
+    fn choose(&self, window: HWND, answer: Answer) {
+        if self.answer.get().is_none() {
+            self.answer.set(Some(answer));
+        }
+        // Wakes the loop in `wait`, which a press by a screen reader would not.
+        // SAFETY: posts an empty message.
+        let _ = unsafe { PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 fn run(prompt: &Prompt, unseen: bool) -> Answer {
     // SAFETY: all windows, fonts and brushes are made, used and freed on this thread. `state`
     // outlives the window, which is destroyed before this returns.
@@ -272,13 +284,13 @@ unsafe extern "system" fn on_message(
             WM_COMMAND => {
                 let (id, notice) = (wparam.0 & 0xffff, wparam.0 >> 16 & 0xffff);
                 if id == IDCANCEL.0 as usize {
-                    state.answer.set(Some(Answer::Choice(state.escape)));
+                    state.choose(window, Answer::Choice(state.escape));
                 } else if id >= FIRST_ID && notice == BN_CLICKED as usize {
-                    state.answer.set(Some(Answer::Choice(id - FIRST_ID)));
+                    state.choose(window, Answer::Choice(id - FIRST_ID));
                 }
             }
-            WM_CLOSE => state.answer.set(Some(Answer::Choice(state.escape))),
-            WM_TIMER => state.answer.set(Some(Answer::TimedOut)),
+            WM_CLOSE => state.choose(window, Answer::Choice(state.escape)),
+            WM_TIMER => state.choose(window, Answer::TimedOut),
             WM_ACTIVATE if wparam.0 & 0xffff != 0 => {
                 let _ = SetFocus(Some(state.focus.get()));
             }

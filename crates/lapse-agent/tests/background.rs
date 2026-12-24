@@ -111,7 +111,20 @@ fn lapse_works_in_the_background_and_after_a_move() {
             has(files, "one.txt", View::Trashed)
         });
         assert!(!downloads.join("one.txt").exists());
-        app.act(Action::Restore, &[id], None).unwrap();
+        let events = app.store().unwrap().history(&id).unwrap();
+        let place = events.into_iter().rev().find_map(|e| e.trash_path).unwrap();
+        assert!(place.exists(), "{place:?}");
+        let outcome = app
+            .act(Action::Restore, std::slice::from_ref(&id), None)
+            .unwrap();
+        if !downloads.join("one.txt").exists() {
+            let again = lapse_platform::move_exclusive(&place, &downloads.join("one.txt"));
+            let window = app.window(&new).unwrap().snapshot;
+            panic!(
+                "{outcome:?}, then {again:?}, {:?}, {:?}",
+                window.files, window.history
+            );
+        }
         assert_eq!(fs::read_to_string(downloads.join("one.txt")).unwrap(), "1");
     }
 

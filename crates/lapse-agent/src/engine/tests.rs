@@ -64,6 +64,12 @@ impl Disk for FakeDisk {
 
 /// Answers questions from a list of labels. An unexpected question fails the test.
 #[derive(Default)]
+const REMOVE: &str = if cfg!(windows) {
+    "Move to Recycle Bin"
+} else {
+    "Move to Trash"
+};
+
 struct Script {
     answers: RefCell<Vec<Option<&'static str>>>,
     seen: RefCell<Vec<String>>,
@@ -371,7 +377,7 @@ fn missed_deadline_asks_first() {
     f.clock.advance(TimeDelta::days(3));
     f.run(&[Some("Not now")]);
     assert_eq!((f.trashed(), f.states()), (0, vec![State::ReviewRequired]));
-    f.run(&[Some("Move to Trash")]);
+    f.run(&[Some(REMOVE)]);
     assert_eq!((f.trashed(), f.states()), (1, vec![State::Trashed]));
 }
 
@@ -386,7 +392,7 @@ fn edited_file_asks_first_and_then_removes_the_reviewed_version() {
     f.clock.set(expire);
     f.run(&[None]);
     assert_eq!((f.trashed(), f.states()), (0, vec![State::ReviewRequired]));
-    f.run(&[Some("Move to Trash")]);
+    f.run(&[Some(REMOVE)]);
     assert_eq!(f.trashed(), 1);
 }
 
