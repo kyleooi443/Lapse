@@ -63,13 +63,13 @@ impl Disk for FakeDisk {
 }
 
 /// Answers questions from a list of labels. An unexpected question fails the test.
-#[derive(Default)]
 const REMOVE: &str = if cfg!(windows) {
     "Move to Recycle Bin"
 } else {
     "Move to Trash"
 };
 
+#[derive(Default)]
 struct Script {
     answers: RefCell<Vec<Option<&'static str>>>,
     seen: RefCell<Vec<String>>,
