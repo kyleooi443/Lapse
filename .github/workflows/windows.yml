@@ -30,10 +30,12 @@ jobs:
         run: |
           set -o pipefail
           # Errors become annotations, so they show on the page of the run.
-          report() { tail -40 "$1" | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; exit 1; }
+          report() { { grep -aE -A6 'panicked|^error|FAILED|\.\.\. ok$' "$1" | grep -av '^test .*ok$' | head -60; } | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; failed=1; }
           crates="-p lapse-core -p lapse-storage -p lapse-platform -p lapse-popup -p lapse-agent"
+          failed=0
           cargo test --locked --no-fail-fast $crates 2>&1 | tee test.log || report test.log
           cargo test --locked -p lapse-agent --test background -- --ignored 2>&1 | tee background.log || report background.log
+          exit $failed
 
   package:
     runs-on: windows-latest
@@ -46,17 +48,20 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          report() { tail -40 "$1" | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; exit 1; }
+          report() { { grep -aE -A6 'panicked|^error|FAILED|\.\.\. ok$' "$1" | grep -av '^test .*ok$' | head -60; } | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; failed=1; }
+          failed=0
           npm --prefix apps/desktop ci
           npm --prefix apps/desktop test 2>&1 | tee ui.log || report ui.log
           npm --prefix apps/desktop run build
           cargo build --release --locked -p lapse-agent -p lapse-window 2>&1 | tee build.log || report build.log
+          [ $failed = 0 ]
           mkdir -p package/Lapse
           cp target/release/lapse-window.exe package/Lapse/Lapse.exe
           cp target/release/lapse-agent.exe package/Lapse/
           cp scripts/windows-readme.txt package/Lapse/README.txt
       # Uses the finished programs, with their own data folder, and takes pictures.
       - name: Try it
+        timeout-minutes: 3
         shell: pwsh
         run: ./scripts/try-windows.ps1 package/Lapse
       - uses: actions/upload-artifact@v7

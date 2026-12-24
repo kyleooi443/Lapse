@@ -18,6 +18,11 @@ function Save-Screen($name) {
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
   $image.Save("$pictures/$name.png")
 }
+# Start-Process -Wait would also wait for the background program that this starts.
+function Run-Agent($words) {
+  $run = Start-Process "$App/lapse-agent.exe" -ArgumentList ($words + '--home', "`"$data`"") -PassThru
+  if (-not $run.WaitForExit(20000)) { Fail "$words did not finish" }
+}
 function Fail($text) {
   if (Test-Path "$data/lapse.log") { $text += ' | ' + (Get-Content "$data/lapse.log" -Raw) }
   Write-Output "::error::$text"
@@ -25,8 +30,7 @@ function Fail($text) {
 }
 
 try {
-  $agent = "$App/lapse-agent.exe"
-  Start-Process $agent -ArgumentList 'install', "`"$downloads`"", '--home', "`"$data`"" -Wait
+  Run-Agent @('install', "`"$downloads`"")
   Start-Sleep 3
   if (-not (Get-Process lapse-agent -ErrorAction Ignore)) { Fail 'the background program is not running' }
 
@@ -51,5 +55,5 @@ try {
 } finally {
   Get-Process Lapse, lapse-agent -ErrorAction Ignore | Stop-Process -Force
   Start-Sleep 1
-  Start-Process "$App/lapse-agent.exe" -ArgumentList 'uninstall', '--home', "`"$data`"" -Wait
+  Run-Agent @('uninstall')
 }

@@ -419,7 +419,9 @@ mod tests {
 
     #[test]
     fn moved_app_is_noticed_but_a_temporary_place_is_not_used() {
-        let temp = tempfile::tempdir().unwrap();
+        // Not in the temporary folder, which counts as a place that is gone soon on Windows.
+        let test = std::env::current_exe().unwrap();
+        let temp = tempfile::tempdir_in(test.parent().unwrap()).unwrap();
         let place = |dir: &str| {
             let dir = temp.path().join(dir);
             fs::create_dir_all(&dir).unwrap();
