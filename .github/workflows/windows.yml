@@ -1,0 +1,71 @@
+name: Windows
+
+on:
+  push:
+    branches: [lapse-core]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # No Visual C++ install needed on the user's computer.
+  RUSTFLAGS: -C target-feature=+crt-static
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: |
+          set -o pipefail
+          # Errors become annotations, so they show on the page of the run.
+          report() { tail -40 "$1" | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; exit 1; }
+          crates="-p lapse-core -p lapse-storage -p lapse-platform -p lapse-popup -p lapse-agent"
+          cargo test --locked --no-fail-fast $crates 2>&1 | tee test.log || report test.log
+          cargo test --locked -p lapse-agent --test background -- --ignored 2>&1 | tee background.log || report background.log
+
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          set -o pipefail
+          report() { tail -40 "$1" | tr -d '\r' | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g;s/^/::error::/'; echo; exit 1; }
+          npm --prefix apps/desktop ci
+          npm --prefix apps/desktop test 2>&1 | tee ui.log || report ui.log
+          npm --prefix apps/desktop run build
+          cargo build --release --locked -p lapse-agent -p lapse-window 2>&1 | tee build.log || report build.log
+          mkdir -p package/Lapse
+          cp target/release/lapse-window.exe package/Lapse/Lapse.exe
+          cp target/release/lapse-agent.exe package/Lapse/
+          cp scripts/windows-readme.txt package/Lapse/README.txt
+      # Uses the finished programs, with their own data folder, and takes pictures.
+      - name: Try it
+        shell: pwsh
+        run: ./scripts/try-windows.ps1 package/Lapse
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Pictures
+          path: pictures
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Lapse-Windows
+          path: package
+          if-no-files-found: error

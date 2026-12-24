@@ -14,6 +14,14 @@ serde = { version = "1.0.228", features = ["derive"] }
 [dev-dependencies]
 tempfile = "3.27.0"
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 lapse-platform = { version = "0.1.0", path = "../lapse-platform" }
 lapse-popup = { version = "0.1.0", path = "../lapse-popup" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+] }

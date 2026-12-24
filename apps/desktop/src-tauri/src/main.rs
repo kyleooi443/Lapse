@@ -1,16 +1,17 @@
 //! The Lapse window. It shows and changes what the background part saved, and quits when closed.
 
-#[cfg(target_os = "macos")]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(any(target_os = "macos", windows))]
 mod commands;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn main() {
     commands::start();
 }
 
-/// Windows needs its own `App` first: see `lapse-agent`. The commands and screens are shared.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
-    eprintln!("lapse: this prototype only runs on macOS so far");
+    eprintln!("lapse: runs on macOS and Windows only");
     std::process::exit(1);
 }

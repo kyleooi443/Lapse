@@ -1,4 +1,5 @@
 use super::*;
+use crate::Comparison;
 use objc2_foundation::{NSURL, NSURLBookmarkCreationOptions};
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -499,7 +500,10 @@ fn swapping_never_trashes_the_wrong_file() {
         match result {
             Removal::Trashed { location } => {
                 take_back(&location, &back);
-                assert_eq!(fs::metadata(&back).unwrap().ino(), expected.id.inode);
+                assert_eq!(
+                    u128::from(fs::metadata(&back).unwrap().ino()),
+                    expected.id.inode
+                );
                 trashed += 1;
             }
             Removal::NotRemoved(_) => refused += 1,

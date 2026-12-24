@@ -1,18 +1,18 @@
-//! Lapse on this Mac: its data, its launchd jobs, and what the two programs do with them.
+//! Lapse on this computer: its data, its background jobs, and what the two programs do with them.
 
 use crate::desk::{Action, Before, Desk, Outcome, Snapshot};
+use crate::disk::{Popup, SystemDisk, load_folder, save_folder};
 use crate::engine::{Ask, Engine, next_run};
-use crate::macos::{Jobs, MacDisk, Popup, load_folder, save_folder};
+use crate::system::{self, Jobs};
 use chrono::{DateTime, Utc};
 use lapse_core::clock::{Clock, SystemClock};
-use lapse_platform::ApprovedDir;
+use lapse_platform::{ApprovedDir, real_path};
 use lapse_storage::Store;
 use serde::Serialize;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -39,22 +39,9 @@ pub struct Window {
 impl App {
     /// `test_home` keeps everything in one folder, away from the real data.
     pub fn locate(test_home: Option<&Path>) -> Result<Self> {
-        let home = std::env::home_dir()
-            .ok_or("no home folder")?
-            .canonicalize()?;
-        let test_home = test_home.map(Path::canonicalize).transpose()?;
-        let jobs = match &test_home {
-            Some(dir) => Jobs {
-                label: "dev.lapse.test".into(),
-                agents: dir.join("agents"),
-                data: dir.clone(),
-            },
-            None => Jobs {
-                label: "dev.lapse.agent".into(),
-                agents: home.join("Library/LaunchAgents"),
-                data: home.join("Library/Application Support/Lapse"),
-            },
-        };
+        let home = real_path(&std::env::home_dir().ok_or("no home folder")?)?;
+        let test_home = test_home.map(real_path).transpose()?;
+        let jobs = Jobs::locate(&home, test_home.as_deref());
         fs::create_dir_all(&jobs.data)?;
         Ok(Self {
             jobs,
@@ -70,20 +57,25 @@ impl App {
     pub fn downloads(&self) -> PathBuf {
         match &self.test_home {
             Some(dir) => dir.join("Downloads"),
-            None => self.home.join("Downloads"),
+            None => lapse_platform::downloads().unwrap_or_else(|| self.home.join("Downloads")),
         }
     }
 
     /// Asks about files added to `folder` from now on. `program` is what macOS starts.
     /// Without `demo`, the earlier choice stays.
     pub fn turn_on(&self, program: &Path, folder: &Path, demo: Option<bool>) -> Result<()> {
-        let folder = folder.canonicalize()?;
-        if !is_allowed(&folder, &self.home) {
+        let folder = real_path(folder)?;
+        // Windows users can keep their Downloads folder on another drive.
+        let is_downloads = real_path(&self.downloads()).is_ok_and(|usual| usual == folder);
+        if !is_downloads && !is_allowed(&folder, &self.home) {
             return Err("choose a folder inside your home folder, such as Downloads".into());
         }
         let approved =
             ApprovedDir::approve(&folder).map_err(|e| format!("cannot use it: {e:?}"))?;
-        let program = program.canonicalize()?;
+        let program = real_path(program)?;
+        if is_temporary(&program) {
+            return Err(system::MOVE_FIRST.into());
+        }
 
         // Turning a job off stops its run, so wait for a better moment than half way.
         let _no_run = self.no_run()?;
@@ -98,13 +90,37 @@ impl App {
             store.set_setting("demo", if demo { "true" } else { "false" })?;
         }
 
-        let mut command = vec![utf8(&program)?, "run"];
+        self.start_jobs(&mut store, &program, &approved.path)
+    }
+
+    fn start_jobs(&self, store: &mut Store, program: &Path, folder: &Path) -> Result<()> {
+        let mut command = vec![utf8(program)?, "run"];
         if let Some(dir) = &self.test_home {
             command.extend(["--home", utf8(dir)?]);
         }
         self.jobs.uninstall()?;
-        self.jobs.install(&command, &approved.path)?;
-        self.refresh_timer(&store)
+        self.jobs.install(&command, folder)?;
+        store.set_setting("program", utf8(program)?)?;
+        self.refresh_timer(store)
+    }
+
+    /// The system starts Lapse by its path, so a moved app has to tell it the new one.
+    fn follow_move(&self, store: &mut Store, program: &Path) -> Result<()> {
+        let old = store.setting("program")?;
+        if !self.jobs.is_on() || !has_moved(old.as_deref().map(Path::new), program) {
+            return Ok(());
+        }
+        // While Lapse asks something, try again at the next look.
+        let (Some(_no_run), Some(folder)) = (self.try_lock("run")?, load_folder(store)?) else {
+            return Ok(());
+        };
+        self.start_jobs(store, program, &folder.path)
+    }
+
+    /// Whether the system starts Lapse, and Lapse is still where the system looks for it.
+    fn is_watching(&self, store: &Store) -> Result<bool> {
+        let program = store.setting("program")?;
+        Ok(self.jobs.is_on() && program.is_none_or(|path| Path::new(&path).exists()))
     }
 
     /// No questions and no removals until it is turned on again. Files and choices stay.
@@ -114,23 +130,89 @@ impl App {
     }
 
     /// One start by macOS: look, ask, act, set the next start, stop.
+    #[cfg(target_os = "macos")]
     pub fn run(&self) -> Result<()> {
+        self.look()?;
+        self.refresh_timer(&self.store()?)
+    }
+
+    /// Windows starts this at sign-in. It looks, asks and acts, then sleeps until a file or a
+    /// deadline comes.
+    #[cfg(windows)]
+    pub fn run(&self) -> Result<()> {
+        use crate::system::{Changes, Signals, Woken};
+        use std::time::Duration;
+        // A second one waits here until the first has stopped.
+        let _only_one = self.lock("watch")?;
+        let signals = Signals::new(&self.jobs)?;
+        let mut changes = None;
+        loop {
+            if !self.jobs.is_on() {
+                return Ok(());
+            }
+            let folder = load_folder(&self.store()?)?.ok_or("not installed")?.path;
+            // Listens before it looks, so a file that arrives meanwhile is not missed. If the
+            // folder is gone for a while, it tries again.
+            changes = match changes {
+                Some(changes) => Changes::listen(&changes).map(|()| changes).ok(),
+                None => Changes::new(&folder).ok(),
+            };
+            let next = self.look().and_then(|()| {
+                let store = self.store()?;
+                let remind = is_true(store.setting("remind")?);
+                Ok(next_run(&store, SystemClock.now(), remind)?)
+            });
+            let minute = Duration::from_secs(60);
+            let time = match next {
+                // Looks at the clock every minute, because sleep and a new date stretch a wait.
+                Ok(Some(at)) => {
+                    let left = (at - SystemClock.now()).to_std().unwrap_or_default();
+                    Some(left.clamp(Duration::from_millis(500), minute))
+                }
+                Ok(None) if changes.is_some() => None,
+                Ok(None) => Some(minute),
+                Err(error) => {
+                    self.log(&error.to_string());
+                    Some(minute)
+                }
+            };
+            if signals.wait(changes.as_ref(), time) == Woken::Stop {
+                return Ok(());
+            }
+            // One download changes the folder many times.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    /// A background program has no window to write errors to.
+    #[cfg(windows)]
+    fn log(&self, text: &str) {
+        use std::io::Write;
+        let path = self.jobs.data.join("lapse.log");
+        if let Ok(mut file) = File::options().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{} {text}", Utc::now().to_rfc3339());
+        }
+    }
+
+    fn look(&self) -> Result<()> {
         let _only_one = self.lock("run")?;
         let mut store = self.store()?;
         let (disk, installed_at) = self.disk(&store)?.ok_or("not installed")?;
         disk.recover()?;
         #[cfg(debug_assertions)]
         if self.jobs.data.join("answers").exists() {
-            let ask = &crate::macos::Scripted(self.jobs.data.clone());
-            run_engine(&mut store, &disk, ask, installed_at)?;
-            return self.refresh_timer(&store);
+            let ask = &crate::disk::Scripted(self.jobs.data.clone());
+            return run_engine(&mut store, &disk, ask, installed_at);
         }
-        run_engine(&mut store, &disk, &Popup, installed_at)?;
-        self.refresh_timer(&store)
+        run_engine(&mut store, &disk, &Popup, installed_at)
     }
 
-    pub fn window(&self) -> Result<Window> {
+    /// `program` is the background part that belongs to this window.
+    pub fn window(&self, program: &Path) -> Result<Window> {
         let mut store = self.store()?;
+        if let Ok(program) = real_path(program) {
+            self.follow_move(&mut store, &program)?;
+        }
         let mut window = Window {
             snapshot: Snapshot {
                 files: vec![],
@@ -138,7 +220,7 @@ impl App {
                 paused: store.paused()?,
             },
             folder: None,
-            watching: self.jobs.is_on(),
+            watching: self.is_watching(&store)?,
             ask_new: ask_new(&store)?,
             remind: is_true(store.setting("remind")?),
         };
@@ -156,9 +238,7 @@ impl App {
             let snapshot = desk(&mut store, &disk, installed_at).snapshot();
             window.snapshot = snapshot.map_err(|error| match error {
                 lapse_storage::Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    "macOS does not let Lapse see this folder. Allow it in System Settings, \
-                     under Privacy & Security, Files & Folders."
-                        .into()
+                    system::NO_ACCESS.into()
                 }
                 error => Box::<dyn Error>::from(error),
             })?;
@@ -181,7 +261,7 @@ impl App {
         let (disk, installed_at) = self.disk(&store)?.ok_or("not installed")?;
         let outcome = desk(&mut store, &disk, installed_at).act(action, ids, until)?;
         if let Some(path) = &outcome.locked_in_trash {
-            Command::new("/usr/bin/open").arg("-R").arg(path).status()?;
+            system::reveal(path)?;
         }
         self.refresh_timer(&store)?;
         Ok(outcome)
@@ -213,11 +293,11 @@ impl App {
         self.refresh_timer(&store)
     }
 
-    fn disk(&self, store: &Store) -> Result<Option<(MacDisk, DateTime<Utc>)>> {
+    fn disk(&self, store: &Store) -> Result<Option<(SystemDisk, DateTime<Utc>)>> {
         let (Some(folder), Some(at)) = (load_folder(store)?, store.setting("installed_at")?) else {
             return Ok(None);
         };
-        let disk = MacDisk {
+        let disk = SystemDisk {
             folder,
             staging: self.jobs.data.join("staging"),
         };
@@ -264,7 +344,7 @@ impl App {
 
 fn run_engine(
     store: &mut Store,
-    disk: &MacDisk,
+    disk: &SystemDisk,
     ask: &impl Ask,
     installed_at: DateTime<Utc>,
 ) -> Result<()> {
@@ -288,9 +368,9 @@ fn run_engine(
 
 fn desk<'a>(
     store: &'a mut Store,
-    disk: &'a MacDisk,
+    disk: &'a SystemDisk,
     installed_at: DateTime<Utc>,
-) -> Desk<'a, SystemClock, MacDisk> {
+) -> Desk<'a, SystemClock, SystemDisk> {
     Desk {
         store,
         clock: &SystemClock,
@@ -312,14 +392,48 @@ fn utf8(path: &Path) -> Result<&str> {
     path.to_str().ok_or("path is not valid UTF-8".into())
 }
 
+/// Whether the system has to be told about `program`, the copy of Lapse that is open now.
+fn has_moved(registered: Option<&Path>, program: &Path) -> bool {
+    registered != Some(program) && program.exists() && !is_temporary(program)
+}
+
+/// macOS opens an app straight from a download at a made-up path, and Windows opens a program
+/// inside a zip from the temporary folder. Both are gone soon.
+fn is_temporary(program: &Path) -> bool {
+    program.iter().any(|part| part == "AppTranslocation")
+        || cfg!(windows)
+            && real_path(&std::env::temp_dir()).is_ok_and(|temp| program.starts_with(temp))
+}
+
 /// A whole home folder, or anything outside it, is too broad to watch.
 fn is_allowed(folder: &Path, home: &Path) -> bool {
-    folder != home && folder.starts_with(home) && !folder.starts_with(home.join("Library"))
+    folder != home
+        && folder.starts_with(home)
+        && !folder.starts_with(home.join("Library"))
+        && !folder.starts_with(home.join("AppData"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moved_app_is_noticed_but_a_temporary_place_is_not_used() {
+        let temp = tempfile::tempdir().unwrap();
+        let place = |dir: &str| {
+            let dir = temp.path().join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("lapse-agent"), "").unwrap();
+            dir.join("lapse-agent")
+        };
+        let (old, new) = (place("old"), place("new"));
+        assert!(!has_moved(Some(&new), &new));
+        assert!(has_moved(Some(&old), &new));
+        assert!(has_moved(None, &new));
+        // Opened straight from the download, or already moved again while open.
+        assert!(!has_moved(Some(&old), &place("AppTranslocation/1/d")));
+        assert!(!has_moved(Some(&old), &temp.path().join("gone")));
+    }
 
     #[test]
     fn broad_or_system_folders_are_refused() {

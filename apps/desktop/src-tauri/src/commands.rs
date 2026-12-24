@@ -22,7 +22,7 @@ fn reply<T>(result: Result<T, Box<dyn std::error::Error>>) -> Reply<T> {
 
 #[tauri::command(async)]
 fn read(lapse: State<Lapse>) -> Reply<Window> {
-    reply(lapse.app().window())
+    reply(background_part().and_then(|program| lapse.app().window(&program)))
 }
 
 /// `until` is in milliseconds since 1970 UTC.
@@ -66,9 +66,16 @@ fn set_watching(lapse: State<Lapse>, on: bool) -> Reply<()> {
     reply(background_part().and_then(|program| app.turn_on(&program, &app.downloads(), None)))
 }
 
-/// The program that macOS starts. It is its own app inside this one, without a Dock icon.
+/// The program that Windows starts. It is next to this one.
+#[cfg(windows)]
 fn background_part() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let window = std::env::current_exe()?.canonicalize()?;
+    Ok(std::env::current_exe()?.with_file_name("lapse-agent.exe"))
+}
+
+/// The program that macOS starts. It is its own app inside this one, without a Dock icon.
+#[cfg(target_os = "macos")]
+fn background_part() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let window = std::env::current_exe()?;
     let contents = window.ancestors().nth(2).ok_or("Lapse is not in an app")?;
     Ok(contents.join("Helpers/Lapse Agent.app/Contents/MacOS/lapse-agent"))
 }

@@ -1,7 +1,9 @@
 //! The background part of Lapse. The system starts it for a new download or a deadline; it stops
-//! when done.
+//! when done. On Windows it sleeps in between.
+// No console window at sign-in.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn main() -> std::process::ExitCode {
     match cli::main() {
         Ok(()) => std::process::ExitCode::SUCCESS,
@@ -12,19 +14,17 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// Windows needs a small watcher for new files (it has no start-on-change trigger like launchd),
-/// Task Scheduler for deadlines, and its own `Disk` and `Ask`. The engine and desk are shared.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {
-    eprintln!("lapse: this prototype only runs on macOS so far");
+    eprintln!("lapse: runs on macOS and Windows only");
     std::process::exit(1);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod cli {
     use chrono::Local;
     use lapse_agent::app::App;
-    use lapse_agent::macos::load_folder;
+    use lapse_agent::disk::load_folder;
     use std::error::Error;
     use std::path::{Path, PathBuf};
 
@@ -32,7 +32,7 @@ mod cli {
   lapse-agent install <folder> [--demo]   Ask about new files in this folder
   lapse-agent status                      Show tracked files
   lapse-agent uninstall                   Stop Lapse. Files stay where they are
-  lapse-agent run                         Used by macOS
+  lapse-agent run                         Used by the system
 Options:
   --demo          Adds a five-minute choice
   --home <dir>    Keeps everything in this folder, for testing";

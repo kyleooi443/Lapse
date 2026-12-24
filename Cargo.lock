@@ -1598,6 +1598,7 @@ dependencies = [
  "lapse-storage",
  "serde",
  "tempfile",
+ "windows",
 ]
 
 [[package]]
@@ -1616,6 +1617,8 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "tempfile",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -1626,6 +1629,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "windows",
 ]
 
 [[package]]

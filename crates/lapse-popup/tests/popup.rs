@@ -1,7 +1,12 @@
 //! Runs on the main thread, one check after another. Popups stay invisible and unfocused.
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn main() {}
+
+#[cfg(windows)]
+fn main() {
+    windows_tests::main();
+}
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -256,6 +261,157 @@ mod macos {
                 }
                 click(w, "Not now");
             },
+        );
+    }
+}
+
+#[cfg(windows)]
+mod windows_tests {
+    use lapse_popup::{Answer, CLASS, Prompt, ask_unseen as ask};
+    use std::path::Path;
+    use std::time::{Duration, Instant};
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    use windows::core::HSTRING;
+
+    const CHOICES: [&str; 5] = ["1 day", "7 days", "30 days", "Never expire", "Not now"];
+
+    fn prompt<'a>(title: &'a str, choices: &'a [&'a str]) -> Prompt<'a> {
+        Prompt {
+            title,
+            detail: "It moves to Recycle Bin after that.",
+            file: Some(Path::new(r"C:\Windows\explorer.exe")),
+            choices,
+            escape: choices.len() - 1,
+            timeout: Duration::from_secs(5),
+        }
+    }
+
+    /// Runs `act` on the popup from another thread, as another program would.
+    fn ask_and(prompt: &Prompt, act: impl FnOnce(HWND) + Send) -> Answer {
+        std::thread::scope(|scope| {
+            scope.spawn(|| act(popup()));
+            ask(prompt)
+        })
+    }
+
+    fn popup() -> HWND {
+        let give_up = Instant::now() + Duration::from_secs(4);
+        loop {
+            // SAFETY: the class name is a constant.
+            if let Ok(window) = unsafe { FindWindowW(CLASS, None) }
+                && unsafe { IsWindowVisible(window) }.as_bool()
+            {
+                return window;
+            }
+            assert!(Instant::now() < give_up, "no popup");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn button(window: HWND, label: &str) -> HWND {
+        // SAFETY: the window is alive while the popup waits.
+        unsafe { FindWindowExW(Some(window), None, None, &HSTRING::from(label)) }.unwrap()
+    }
+
+    fn key(target: HWND, key: u16) {
+        // SAFETY: posts a plain message.
+        unsafe { PostMessageW(Some(target), WM_KEYDOWN, WPARAM(key.into()), LPARAM(0)) }.unwrap();
+    }
+
+    fn each_choice_returns_its_index() {
+        for (index, label) in CHOICES.iter().enumerate() {
+            let answer = ask_and(&prompt("Keep it?", &CHOICES), |window| {
+                // SAFETY: the button is alive while the popup waits.
+                unsafe { SendMessageW(button(window, label), BM_CLICK, None, None) };
+            });
+            assert_eq!(answer, Answer::Choice(index), "{label}");
+        }
+    }
+
+    fn escape_and_closing_pick_the_escape_choice() {
+        let answer = ask_and(&prompt("Keep it?", &CHOICES), |window| {
+            key(button(window, "7 days"), VK_ESCAPE.0);
+        });
+        assert_eq!(answer, Answer::Choice(4));
+        let answer = ask_and(&prompt("Keep it?", &CHOICES), |window| {
+            // SAFETY: posts a plain message.
+            unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+        });
+        assert_eq!(answer, Answer::Choice(4));
+    }
+
+    fn return_presses_the_focused_choice() {
+        let answer = ask_and(&prompt("Keep it?", &CHOICES), |window| {
+            // The popup sets the focus to its first button when it becomes active.
+            // SAFETY: a plain message to a live window.
+            unsafe { SendMessageW(window, WM_ACTIVATE, Some(WPARAM(1)), None) };
+            key(button(window, "1 day"), VK_RETURN.0);
+        });
+        assert_eq!(answer, Answer::Choice(0));
+    }
+
+    fn closes_after_the_timeout() {
+        let mut prompt = prompt("Keep it?", &CHOICES);
+        prompt.timeout = Duration::from_millis(300);
+        let start = Instant::now();
+        assert_eq!(ask(&prompt), Answer::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        // SAFETY: the class name is a constant.
+        assert!(unsafe { FindWindowW(CLASS, None) }.is_err());
+    }
+
+    fn leaves_focus_alone() {
+        // SAFETY: reads which window is in front.
+        let before = unsafe { GetForegroundWindow() };
+        ask_and(&prompt("Keep it?", &CHOICES), |window| {
+            std::thread::sleep(Duration::from_millis(200));
+            // SAFETY: as above.
+            assert_ne!(unsafe { GetForegroundWindow() }, window);
+            key(button(window, "1 day"), VK_ESCAPE.0);
+        });
+        // SAFETY: as above.
+        assert_eq!(unsafe { GetForegroundWindow() }, before);
+    }
+
+    fn long_text_stays_inside_the_popup() {
+        let title = format!(
+            "Keep \u{201c}{}.png\u{201d} for how long?",
+            "long name ".repeat(40)
+        );
+        ask_and(&prompt(&title, &CHOICES), |window| {
+            let area = |window| {
+                let mut area = RECT::default();
+                // SAFETY: the buffer is writable.
+                unsafe { GetWindowRect(window, &mut area) }.unwrap();
+                area
+            };
+            let outer = area(window);
+            let mut child = None;
+            // SAFETY: walks through the children of a live window.
+            while let Ok(next) = unsafe { FindWindowExW(Some(window), child, None, None) } {
+                let inner = area(next);
+                assert!(inner.left >= outer.left && inner.right <= outer.right);
+                assert!(inner.top >= outer.top && inner.bottom <= outer.bottom);
+                child = Some(next);
+            }
+            assert!(child.is_some());
+            key(button(window, "1 day"), VK_ESCAPE.0);
+        });
+    }
+
+    pub fn main() {
+        macro_rules! run {
+            ($($test:ident),*) => { $($test(); println!("{} ... ok", stringify!($test));)* };
+        }
+        run!(
+            each_choice_returns_its_index,
+            escape_and_closing_pick_the_escape_choice,
+            return_presses_the_focused_choice,
+            closes_after_the_timeout,
+            leaves_focus_alone,
+            long_text_stays_inside_the_popup
         );
     }
 }

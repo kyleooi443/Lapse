@@ -1,3 +1,4 @@
+use crate::{ApprovedDir, FileIdentity, ObjectId, Reason, Rejection, Removal, mismatch};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::{
@@ -23,111 +24,6 @@ mod tests;
 const SF_DATALESS: u32 = 0x4000_0000;
 const RENAME_NOFOLLOW_ANY: libc::c_uint = 0x10;
 
-/// Identifies one file or directory across renames and restarts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObjectId {
-    pub volume_uuid: String,
-    pub inode: u64,
-    /// Seconds and nanoseconds. Guards against a reused inode.
-    pub created: (i64, i64),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileIdentity {
-    pub id: ObjectId,
-    pub size: u64,
-    pub modified: (i64, i64),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Comparison {
-    Same,
-    ContentChanged,
-    DifferentFile,
-}
-
-impl FileIdentity {
-    pub fn compare(&self, now: &FileIdentity) -> Comparison {
-        if self.id != now.id {
-            Comparison::DifferentFile
-        } else if self != now {
-            Comparison::ContentChanged
-        } else {
-            Comparison::Same
-        }
-    }
-}
-
-/// A directory the user approved. Both fields must still match on every operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApprovedDir {
-    pub path: PathBuf,
-    pub id: ObjectId,
-}
-
-/// Why a path cannot be tracked or removed.
-#[derive(Debug)]
-pub enum Rejection {
-    OutsideApprovedDir,
-    /// The approved path now leads to another directory.
-    ApprovedDirChanged,
-    Symlink,
-    NotRegularFile,
-    HardLinked,
-    Hidden,
-    /// The path is inside a package, such as an app bundle.
-    Package,
-    Alias,
-    CloudManaged,
-    InTrash,
-    /// Not a local, internal, non-removable APFS volume.
-    UnsupportedVolume,
-    Io(io::Error),
-}
-
-impl From<io::Error> for Rejection {
-    fn from(error: io::Error) -> Self {
-        match error.raw_os_error() {
-            Some(libc::ELOOP) => Self::Symlink,
-            _ => Self::Io(error),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub enum Reason {
-    Rejected(Rejection),
-    ContentChanged,
-    DifferentFile,
-    Io(io::Error),
-    /// The system refused to move the file to Trash.
-    TrashFailed(String),
-}
-
-#[must_use]
-#[derive(Debug)]
-pub enum Removal {
-    Trashed {
-        location: PathBuf,
-    },
-    /// The file is at its original path.
-    NotRemoved(Reason),
-    /// An item was taken out of its folder and could not be put back. Nothing was deleted.
-    Stranded {
-        location: PathBuf,
-        reason: Reason,
-    },
-    /// Something other than the tracked file is in Trash at `location`.
-    WrongItem {
-        location: PathBuf,
-    },
-    /// The system reported success, but the item in Trash could not be checked.
-    Unverified {
-        location: PathBuf,
-        error: io::Error,
-    },
-}
-
 impl ApprovedDir {
     /// Resolves symlinks once, at approval, then records the real directory.
     pub fn approve(path: &Path) -> Result<Self, Rejection> {
@@ -137,6 +33,21 @@ impl ApprovedDir {
         let id = object_id(&open_dir(&path)?)?;
         Ok(Self { path, id })
     }
+}
+
+/// Resolves symlinks.
+pub fn real_path(path: &Path) -> io::Result<PathBuf> {
+    path.canonicalize()
+}
+
+/// macOS keeps the modified time up to date while a program writes, and that is checked already.
+pub fn is_being_written(_: &Path) -> bool {
+    false
+}
+
+/// The user's Downloads folder, if it is not the usual one.
+pub fn downloads() -> Option<PathBuf> {
+    None
 }
 
 /// Checks that `path` is eligible and returns its identity.
@@ -268,14 +179,6 @@ fn remove_through(
     }
 }
 
-fn mismatch(expected: &FileIdentity, now: &FileIdentity) -> Option<Reason> {
-    match expected.compare(now) {
-        Comparison::Same => None,
-        Comparison::ContentChanged => Some(Reason::ContentChanged),
-        Comparison::DifferentFile => Some(Reason::DifferentFile),
-    }
-}
-
 struct Candidate {
     file: File,
     parent: File,
@@ -380,7 +283,7 @@ fn identity(meta: &Metadata, volume_uuid: &str) -> FileIdentity {
     FileIdentity {
         id: ObjectId {
             volume_uuid: volume_uuid.to_owned(),
-            inode: meta.ino(),
+            inode: meta.ino().into(),
             created: (meta.st_birthtime(), meta.st_birthtime_nsec()),
         },
         size: meta.size(),
