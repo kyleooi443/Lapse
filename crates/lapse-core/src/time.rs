@@ -29,7 +29,7 @@ pub enum TimeError {
 pub enum DueCheck {
     NotDue,
     OnTime,
-    /// Too late, or the user was never reminded: ask, do not remove.
+    /// Too late: ask, do not remove.
     NeedsReview,
 }
 
@@ -65,6 +65,19 @@ impl Schedule {
         })
     }
 
+    /// Rebuilds a stored schedule. `None` if the reminder is not before the deadline.
+    pub fn restore(
+        expires_at: DateTime<Utc>,
+        remind_at: DateTime<Utc>,
+        reminded_at: Option<DateTime<Utc>>,
+    ) -> Option<Self> {
+        (remind_at < expires_at).then_some(Self {
+            expires_at,
+            remind_at,
+            reminded_at,
+        })
+    }
+
     pub fn expires_at(&self) -> DateTime<Utc> {
         self.expires_at
     }
@@ -81,8 +94,7 @@ impl Schedule {
         if now < self.expires_at {
             return DueCheck::NotDue;
         }
-        let reminded = self.reminded_at.is_some_and(|at| at < self.expires_at);
-        if reminded && now - self.expires_at <= ON_TIME_WINDOW {
+        if now - self.expires_at <= ON_TIME_WINDOW {
             DueCheck::OnTime
         } else {
             DueCheck::NeedsReview
@@ -190,16 +202,9 @@ mod tests {
     }
 
     #[test]
-    fn deadline_without_reminder_needs_review() {
+    fn deadline_does_not_wait_for_a_reminder() {
         let s = Schedule::new(Lifespan::Day1, start()).unwrap();
-        assert_eq!(s.check_due(s.expires_at()), DueCheck::NeedsReview);
-    }
-
-    #[test]
-    fn reminder_at_or_after_deadline_does_not_count() {
-        let mut s = Schedule::new(Lifespan::Day1, start()).unwrap();
-        s.reminded_at = Some(s.expires_at);
-        assert_eq!(s.check_due(s.expires_at()), DueCheck::NeedsReview);
+        assert_eq!(s.check_due(s.expires_at()), DueCheck::OnTime);
     }
 
     #[test]
@@ -227,5 +232,19 @@ mod tests {
                 later: utc("2027-11-07T06:30:00Z"),
             })
         );
+    }
+
+    #[test]
+    fn stored_schedule_round_trips() {
+        let s = reminded(Lifespan::Days7);
+        assert_eq!(
+            Schedule::restore(s.expires_at, s.remind_at, s.reminded_at),
+            Some(s)
+        );
+    }
+
+    #[test]
+    fn stored_reminder_must_be_before_the_deadline() {
+        assert_eq!(Schedule::restore(start(), start(), None), None);
     }
 }

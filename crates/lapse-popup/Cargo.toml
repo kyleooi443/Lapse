@@ -1,0 +1,19 @@
+[package]
+name = "lapse-popup"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+block2 = "0.6.2"
+
+# AppKit needs the main thread, which the standard test harness does not give tests.
+[[test]]
+name = "popup"
+harness = false

@@ -1,0 +1,19 @@
+[package]
+name = "lapse-agent"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock"] }
+lapse-core = { version = "0.1.0", path = "../lapse-core" }
+lapse-storage = { version = "0.1.0", path = "../lapse-storage" }
+serde = { version = "1.0.228", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+lapse-platform = { version = "0.1.0", path = "../lapse-platform" }
+lapse-popup = { version = "0.1.0", path = "../lapse-popup" }

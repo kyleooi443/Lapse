@@ -21,6 +21,17 @@ pub enum State {
     Missing,
 }
 
+impl State {
+    /// A schedule exists only while removal is still possible.
+    fn has_schedule(self) -> bool {
+        use State::*;
+        matches!(
+            self,
+            Scheduled | ExpiringSoon | Due | Deferred | ReviewRequired | MovingToTrash
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// The download looks finished and can be offered to the user.
@@ -32,6 +43,8 @@ pub enum Event {
     /// "Never expire".
     Protect,
     Unprotect,
+    /// Takes back a decision, so the user can choose again.
+    Reopen,
     /// The reminder was delivered to the user.
     Reminded,
     /// The timer fired. Leads to `Due`, or to `ReviewRequired` if removal is not safe.
@@ -56,7 +69,7 @@ pub enum TransitionError {
     InvalidTime(TimeError),
     /// The reminder time or deadline has not arrived.
     NotYet,
-    /// Too late or never reminded; send `DeadlineReached` to move it to review.
+    /// Too late; send `DeadlineReached` to move it to review.
     NeedsReview,
 }
 
@@ -75,6 +88,16 @@ impl FileRecord {
             schedule: None,
             revision: 0,
         }
+    }
+
+    /// Rebuilds a stored record. `None` unless a schedule is present exactly
+    /// when the state allows removal.
+    pub fn restore(state: State, schedule: Option<Schedule>, revision: u64) -> Option<Self> {
+        (schedule.is_some() == state.has_schedule()).then_some(Self {
+            state,
+            schedule,
+            revision,
+        })
     }
 
     pub fn state(&self) -> State {
@@ -124,6 +147,7 @@ impl FileRecord {
             }
             (_, Event::Protect) => Protected,
             (Protected, Event::Unprotect) => Pending,
+            (Ignored | Cancelled | Scheduled | ExpiringSoon, Event::Reopen) => Pending,
             (Scheduled, Event::Reminded) => {
                 let active = schedule.as_mut().ok_or(not_allowed)?;
                 if now < active.remind_at {
@@ -161,11 +185,7 @@ impl FileRecord {
             _ => return Err(not_allowed),
         };
 
-        let removal_possible = matches!(
-            next,
-            Scheduled | ExpiringSoon | Due | Deferred | ReviewRequired | MovingToTrash
-        );
-        self.schedule = schedule.filter(|_| removal_possible);
+        self.schedule = schedule.filter(|_| next.has_schedule());
         self.state = next;
         self.revision += 1;
         Ok(next)
@@ -181,13 +201,14 @@ mod tests {
 
     const WEEK: Event = Schedule(Lifespan::Days7);
 
-    const EVENTS: [Event; 16] = [
+    const EVENTS: [Event; 17] = [
         Ready,
         Ignore,
         WEEK,
         Cancel,
         Protect,
         Unprotect,
+        Reopen,
         Reminded,
         DeadlineReached,
         Defer,
@@ -289,9 +310,11 @@ mod tests {
             let allowed: &[Event] = match file.state() {
                 Detected => &[Ready, Ignore, Protect, WentMissing],
                 Pending => &[Ignore, WEEK, Protect, WentMissing],
-                Ignored | Cancelled | Restored | Failed => &[WEEK, Protect, WentMissing],
+                Ignored | Cancelled => &[WEEK, Protect, Reopen, WentMissing],
+                Restored | Failed => &[WEEK, Protect, WentMissing],
                 Scheduled => &[
                     WEEK,
+                    Reopen,
                     Cancel,
                     Protect,
                     Reminded,
@@ -301,6 +324,7 @@ mod tests {
                 ],
                 ExpiringSoon => &[
                     WEEK,
+                    Reopen,
                     Cancel,
                     Protect,
                     DeadlineReached,
@@ -414,10 +438,10 @@ mod tests {
     }
 
     #[test]
-    fn unreminded_deadline_goes_to_review() {
+    fn deadline_needs_no_reminder() {
         let clock = clock();
         let file = after(&[Ready, WEEK, DeadlineReached], &clock);
-        assert_eq!(file.state(), State::ReviewRequired);
+        assert_eq!(file.state(), State::Due);
     }
 
     #[test]
@@ -483,7 +507,7 @@ mod tests {
     #[test]
     fn user_can_confirm_removal_from_review() {
         let clock = clock();
-        let mut file = after(&[Ready, WEEK, DeadlineReached], &clock);
+        let mut file = after(&[Ready, WEEK, Event::NeedsReview], &clock);
         assert_eq!(
             send(&mut file, ConfirmRemoval, &clock),
             Ok(State::MovingToTrash)
@@ -508,5 +532,17 @@ mod tests {
             send(&mut file, Schedule(Lifespan::Until(clock.now())), &clock),
             Err(TransitionError::InvalidTime(TimeError::NotInFuture))
         );
+    }
+
+    #[test]
+    fn stored_record_needs_a_schedule_exactly_when_removal_is_possible() {
+        let any = *after(&DUE, &clock()).schedule().unwrap();
+        for (file, _) in every_state() {
+            let (state, revision) = (file.state(), file.revision());
+            let restored = FileRecord::restore(state, file.schedule().copied(), revision);
+            assert_eq!(restored.as_ref(), Some(&file));
+            let flipped = file.schedule().is_none().then_some(any);
+            assert_eq!(FileRecord::restore(state, flipped, revision), None);
+        }
     }
 }

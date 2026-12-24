@@ -1,0 +1,43 @@
+/* Lapse colors. System fonts only; see README.md for measured contrast. */
+:root {
+  color-scheme: light dark;
+
+  --lapse-bg: #f5f8f7;
+  --lapse-surface: #ffffff;
+  --lapse-text: #17211f;
+  --lapse-text-muted: #52605d;
+  --lapse-divider: #dbe3e1; /* decoration only */
+  --lapse-control-border: #74827f;
+  --lapse-accent: #1f6f6a; /* links, focus ring, primary button */
+  --lapse-on-accent: #ffffff;
+  --lapse-accent-soft: #e0efed;
+  --lapse-soon: #855700; /* expiring soon */
+  --lapse-soon-soft: #faefd6;
+  --lapse-review: #a3362b; /* needs review, failed */
+  --lapse-review-soft: #fbe9e6;
+
+  --lapse-mark-page: #3a3d42; /* logo only, never UI */
+  --lapse-mark-time: #f07d14;
+
+  --lapse-font: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lapse-bg: #161b1a;
+    --lapse-surface: #1f2625;
+    --lapse-text: #e8eeec;
+    --lapse-text-muted: #a5b2af;
+    --lapse-divider: #323b39;
+    --lapse-control-border: #7b8986;
+    --lapse-accent: #6cc4bc;
+    --lapse-on-accent: #0e2422;
+    --lapse-accent-soft: #1d3a37;
+    --lapse-soon: #e5b454;
+    --lapse-soon-soft: #3a2f16;
+    --lapse-review: #f09a8e;
+    --lapse-review-soft: #45231f;
+    --lapse-mark-page: #e9ebee;
+    --lapse-mark-time: #ff9533;
+  }
+}

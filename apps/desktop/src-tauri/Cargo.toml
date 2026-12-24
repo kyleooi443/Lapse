@@ -1,0 +1,15 @@
+[package]
+name = "lapse-window"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+chrono = "0.4"
+lapse-agent = { version = "0.1.0", path = "../../../crates/lapse-agent" }
+serde = { version = "1.0.228", features = ["derive"] }
+tauri = { version = "2", features = ["custom-protocol"] }

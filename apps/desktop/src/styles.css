@@ -1,0 +1,284 @@
+/* Both systems share every rule below. Only these variables differ. */
+:root {
+  color-scheme: light dark;
+  --font: system-ui, sans-serif;
+  --size: 13px;
+  --small: 11px;
+  --title: 15px;
+  --window: light-dark(#ffffff, #1e1e1e);
+  --sidebar: light-dark(#ececec, #2a2a2c);
+  --raised: light-dark(#ffffff, #323234);
+  --control: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.12));
+  --control-hover: light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.18));
+  --control-line: transparent;
+  --hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.05));
+  --selected: light-dark(#dcdcdc, #464649);
+  --on-selected: light-dark(#505054, #c8c8cc);
+  --ink: light-dark(#1d1d1f, #ececee);
+  --muted: light-dark(#5f5f64, #a6a6ab);
+  --line: light-dark(#e3e3e5, #38383a);
+  --accent: light-dark(#58585c, #b4b4b9);
+  --on-accent: light-dark(#ffffff, #1d1d1f);
+  --focus: light-dark(#77777c, #98989d);
+  --alert: light-dark(#8a4b00, #f0b968);
+  --card: light-dark(#f5f5f6, #28282a);
+  --card-line: light-dark(#e6e6e8, #333336);
+  --file: light-dark(#6e6e73, #a6a6ab);
+  --file-light: light-dark(#a3a3a8, #77777c);
+  --file-picture: light-dark(#ffffff, #1e1e1e);
+  --segment-line: light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.2));
+  --radius: 6px;
+  --radius-large: 10px;
+  --nav-height: 28px;
+  --control-height: 26px;
+  --row-height: 44px;
+  --selection-bar: 0px;
+}
+:root[data-platform="windows"] {
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --size: 14px;
+  --small: 12px;
+  --title: 20px;
+  --window: light-dark(#fbfbfb, #272727);
+  --sidebar: light-dark(#f3f3f3, #202020);
+  --raised: light-dark(#ffffff, #2d2d2d);
+  --control: light-dark(#fefefe, #343434);
+  --control-hover: light-dark(#f6f6f6, #3b3b3b);
+  --control-line: light-dark(#dcdcdc, #434343);
+  --selected: light-dark(#ebebeb, #373737);
+  --on-selected: light-dark(#5a5a5a, #c8c8c8);
+  --ink: light-dark(#1b1b1b, #ffffff);
+  --muted: light-dark(#5d5d5d, #c5c5c5);
+  --line: light-dark(#e5e5e5, #383838);
+  --card: light-dark(#ffffff, #2d2d2d);
+  --card-line: light-dark(#e5e5e5, #3d3d3d);
+  /* shortcut: a fixed neutral accent, use the person's Windows accent color once the shell can read it */
+  --accent: light-dark(#4c4a48, #c8c6c4);
+  --on-accent: light-dark(#ffffff, #1b1b1b);
+  --focus: light-dark(#1b1b1b, #ffffff);
+  --radius: 4px;
+  --radius-large: 8px;
+  --nav-height: 36px;
+  --control-height: 32px;
+  --row-height: 52px;
+  --selection-bar: 3px;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--window); color: var(--ink); font: var(--size)/1.4 var(--font); }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+.sidebar, .row, .toolbar h1, .group-head, .group-note { user-select: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.app { --side: 200px; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); height: 100vh; background: var(--sidebar); }
+.app[data-details] { grid-template-columns: var(--side) minmax(0, 1fr) 290px; }
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--window); }
+.content { flex: 1; overflow-y: auto; padding: 0 16px 72px; }
+.content:focus, .details:focus { outline: none; }
+
+.sidebar { display: flex; flex-direction: column; padding: 14px 10px 12px; }
+.sidebar-head { padding: 0 8px 5px; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.sidebar li { margin-bottom: 1px; }
+.sidebar li a {
+  position: relative; display: flex; align-items: center; gap: 8px; min-height: var(--nav-height);
+  padding: 0 8px; border-radius: var(--radius); color: inherit; text-decoration: none;
+}
+.sidebar li a:hover { background: var(--hover); }
+.sidebar li a[aria-current] { background: var(--selected); font-weight: 600; }
+.sidebar li a[aria-current]::before, .row[data-selected]::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: var(--selection-bar); height: 16px;
+  translate: 0 -50%; border-radius: 2px; background: var(--accent);
+}
+.icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.icon .solid { fill: currentColor; stroke: none; }
+.count { margin-left: auto; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.sidebar li a[aria-current] .count { color: var(--on-selected); }
+.sidebar-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: auto; padding: 0 8px; color: var(--muted); font-size: var(--small);
+}
+
+.toolbar {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.toolbar h1 { margin-right: auto; font-size: var(--title); font-weight: 600; }
+input[type="search"], input[type="datetime-local"] {
+  min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised);
+}
+[data-platform="windows"] :is(input[type="search"], input[type="datetime-local"]) {
+  min-height: 32px; border-radius: 4px; border-bottom-color: light-dark(#868686, #9a9a9a);
+}
+.search { position: relative; }
+.search .icon { position: absolute; left: 8px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
+input[type="search"] { width: 220px; min-width: 0; padding-left: 28px; }
+input::-webkit-search-cancel-button { cursor: default; }
+::placeholder { color: var(--muted); opacity: 1; }
+
+.btn {
+  min-height: var(--control-height); padding: 0 10px; border: 1px solid var(--control-line);
+  border-radius: var(--radius); background: var(--control); cursor: default; white-space: nowrap;
+}
+.btn:hover { background: var(--control-hover); }
+.btn:disabled { opacity: 0.5; }
+.btn-primary, .btn-primary:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.icon-btn {
+  display: inline-grid; place-items: center; flex: none; width: var(--control-height); height: var(--control-height);
+  padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: default;
+}
+.icon-btn:hover { background: var(--control); color: var(--ink); }
+.link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+
+/* One control made of parts: the durations. */
+.segments {
+  display: inline-flex; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--control);
+}
+.segments button {
+  flex: 1; min-height: calc(var(--control-height) - 2px); padding: 0 9px; border: 0; border-radius: var(--radius);
+  background: none; white-space: nowrap; cursor: default; position: relative;
+}
+.segments button + button::before {
+  content: ""; position: absolute; left: 0; top: 25%; height: 50%; border-left: 1px solid var(--segment-line);
+}
+.segments button:hover { background: var(--control-hover); }
+.segments button:is(:hover, :hover + *)::before { border-color: transparent; }
+
+.card { border: 1px solid var(--card-line); border-radius: var(--radius-large); background: var(--card); }
+
+.group { margin-top: 16px; }
+.group-head { display: flex; align-items: center; min-height: 24px; }
+.group-head h2 { padding: 0 8px; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.group-head .row-check + h2 { padding-left: 2px; }
+.group-note { padding: 0 8px 6px; color: var(--muted); }
+.content > .group-note { padding: 12px 8px 0; }
+.group-head:has(.row-check) + .group-note { padding-left: 34px; }
+
+.row {
+  position: relative; display: flex; align-items: center; min-height: var(--row-height); padding-right: 4px;
+  border-radius: var(--radius);
+}
+.row + .row { margin-top: 1px; }
+.row + .row::after { content: ""; position: absolute; inset: -1px 8px auto; border-top: 1px solid var(--line); }
+.row:hover { background: var(--hover); }
+.row[data-menu], .row:has(.row-main:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.row[data-selected] { background: var(--selected); }
+.row[data-selected] :is(.row-sub, .row-meta, .icon-btn):not(.reason) { color: var(--on-selected); }
+/* Several selected files are decided together in the details pane, not row by row. */
+.app[data-many] .row[data-selected] :is(.row-end :is(button, .segments)) { visibility: hidden; }
+.row-check { display: grid; place-items: center; flex: none; align-self: stretch; width: 32px; min-height: 24px; }
+.row-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.row-main {
+  display: flex; flex: 1; align-items: center; align-self: stretch; gap: 10px; min-width: 0; padding: 5px 8px;
+  border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: default;
+}
+.row-main:focus-visible { outline: none; }
+.row-check + .row-main { padding-left: 2px; }
+.row-text { display: flex; flex-direction: column; min-width: 0; }
+/* One line each, so rows keep their height when the details pane opens beside them. */
+.row-name, .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { color: var(--muted); font-size: var(--small); }
+.row-sub .icon { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.row-meta { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.row-end { display: flex; flex: none; align-items: center; gap: 12px; padding: 4px; }
+.decision { display: flex; align-items: center; gap: 4px; }
+.time-left { display: flex; flex-direction: column; text-align: right; font-variant-numeric: tabular-nums; }
+.time-left[data-soon] > span { font-weight: 600; }
+.reason { color: var(--alert); }
+/* The reason may run on below the buttons, so the details pane never cuts it off. */
+.row-sub.reason { overflow: visible; }
+.row:has(.reason) .row-end { align-self: flex-start; margin-top: 4px; }
+.row:has(.reason) > .icon-btn { align-self: flex-start; margin-top: 8px; }
+
+.file-icon { flex: none; fill: var(--file); }
+.file-icon .light { fill: var(--file-light); }
+.file-icon .solid { fill: var(--file-picture); }
+.file-icon .line { fill: none; stroke: var(--file-picture); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.menu-layer { position: fixed; inset: 0; z-index: 3; }
+.file-menu {
+  position: absolute; min-width: 200px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px;
+  border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--raised);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+}
+.file-menu > div + div { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.file-menu p { padding: 3px 8px; color: var(--muted); font-size: var(--small); font-weight: 600; }
+.file-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--nav-height); padding: 0 8px;
+  border: 0; border-radius: var(--radius); background: none; text-align: left; cursor: default;
+}
+.file-menu button:focus { background: var(--selected); outline: none; }
+
+.empty { max-width: 46ch; margin-inline: auto; text-align: center; padding: 56px 8px 24px; }
+.empty > .icon { width: 36px; height: 36px; margin-bottom: 8px; color: var(--muted); stroke-width: 1; }
+.empty h2 { font-size: var(--title); font-weight: 600; }
+.empty p { padding-top: 6px; color: var(--muted); }
+
+.toast-area { position: fixed; bottom: 18px; left: 50%; translate: -50% 0; z-index: 2; }
+.toast {
+  display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 9px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-large); background: var(--raised); color: var(--ink);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2); animation: rise 0.2s ease-out;
+}
+.toast button { border: 0; background: none; padding: 4px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+/* No fade: macOS stops animations in a covered window, and the message would stay invisible. */
+@keyframes rise { from { translate: 0 10px; } }
+
+/* These widths leave room for the details pane, so opening it never rearranges the rows. */
+/* The sidebar shrinks to icons, as the Windows navigation pane does. */
+@media (max-width: 1060px) {
+  .app { --side: 56px; }
+  .sidebar-head, .sidebar-foot p { display: none; }
+  .sidebar li a, .sidebar-foot { justify-content: center; }
+  .place-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .count { position: absolute; top: 1px; right: 3px; font-size: 10px; line-height: 1.2; }
+}
+/* The sidebar becomes a row of tabs and the details pane a sheet. */
+@media (max-width: 905px) {
+  .app, .app[data-details] { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .app[data-details] { grid-template-rows: auto minmax(0, 1fr) minmax(0, 46vh); }
+  .sidebar { padding: 6px 8px; }
+  .sidebar ul { display: flex; }
+  .sidebar li { flex: 1; margin: 0; }
+  .sidebar li a { flex-direction: column; justify-content: center; gap: 2px; min-height: 46px; padding: 0; }
+  .place-name { position: static; width: auto; height: auto; clip-path: none; font-size: var(--small); }
+  .count { right: calc(50% - 22px); }
+  .sidebar li a[aria-current]::before { display: none; }
+  .sidebar-foot { display: none; }
+  .toolbar { flex-wrap: wrap; }
+  .search, .search input { width: 100%; }
+  .app .details { border: 0; border-top: 1px solid var(--line); }
+}
+/* The decision moves under the name. Finger-sized buttons need that room at any width. */
+@media (max-width: 680px), (pointer: coarse) {
+  .row-sub.reason { white-space: normal; }
+  .row:has(.decision) { flex-wrap: wrap; }
+  .row:has(.decision) .row-main { flex-basis: calc(100% - 80px); }
+  .row:has(.decision) .row-end { order: 1; width: 100%; margin: 0; padding: 0 0 8px 68px; }
+}
+@media (max-width: 420px) {
+  .row:has(.decision) .row-end { padding: 0 4px 8px 34px; }
+  .decision { width: 100%; }
+  .decision .segments { flex: 1; }
+  .decision .segments button { padding: 0 2px; }
+  .row:has(.row-end > .btn) { flex-wrap: wrap; }
+  .row:has(.row-end > .btn) .row-main { flex-basis: calc(100% - 80px); }
+  .row:has(.row-end > .btn) .row-end { order: 1; width: 100%; padding: 0 0 8px 46px; }
+  .time-left time { display: none; } /* The details pane has the exact time. */
+}
+/* Fingers need larger targets than a pointer does. */
+@media (pointer: coarse) {
+  :root, :root[data-platform="windows"] { --control-height: 40px; --nav-height: 44px; --row-height: 56px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (prefers-contrast: more) { :root { --line: var(--muted); --control-line: var(--muted); } }
+/* Windows contrast themes drop backgrounds, so mark selection with an outline instead. */
+@media (forced-colors: active) {
+  .sidebar li a[aria-current], .row[data-selected], .file-menu button:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+  .file-icon, .file-icon .light { fill: CanvasText; }
+  .file-icon .solid { fill: Canvas; }
+  .file-icon .line { stroke: Canvas; }
+  .elapsed i { background: CanvasText; }
+  input[role="switch"] { appearance: auto; }
+}
