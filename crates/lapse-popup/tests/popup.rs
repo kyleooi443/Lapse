@@ -403,9 +403,10 @@ mod windows_tests {
 
     pub fn main() {
         macro_rules! run {
-            ($($test:ident),*) => { $($test(); println!("{} ... ok", stringify!($test));)* };
+            ($($test:ident),*) => { [$((stringify!($test), std::panic::catch_unwind($test).is_ok())),*] };
         }
-        run!(
+        // All of them run, because each look at a real Windows takes a whole build.
+        let results = run!(
             each_choice_returns_its_index,
             escape_and_closing_pick_the_escape_choice,
             return_presses_the_focused_choice,
@@ -413,5 +414,9 @@ mod windows_tests {
             leaves_focus_alone,
             long_text_stays_inside_the_popup
         );
+        for (name, passed) in results {
+            println!("{name} ... {}", if passed { "ok" } else { "FAILED" });
+        }
+        assert!(results.iter().all(|(_, passed)| *passed));
     }
 }

@@ -228,6 +228,7 @@ unsafe fn build(
                 normal,
                 [at, row, *button, px(32)],
             )?;
+            SetWindowLongPtrW(view, GWLP_WNDPROC, on_button_message as *const () as isize);
             if index == 0 {
                 state.focus.set(view);
             }
@@ -263,6 +264,34 @@ unsafe fn wait(window: HWND, prompt: &Prompt, state: &State) -> Answer {
                 DispatchMessageW(&message);
             }
         }
+    }
+}
+
+/// The system's own button can lose BM_CLICK, which screen readers send, while its window is not
+/// active. This popup is not active when it opens, so it answers that message itself.
+unsafe extern "system" fn on_button_message(
+    button: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Windows calls this with a live button. Its class keeps the original procedure.
+    unsafe {
+        if message == BM_CLICK
+            && let Ok(popup) = GetParent(button)
+        {
+            // The upper half stays 0, which is BN_CLICKED.
+            let id = WPARAM(GetDlgCtrlID(button) as usize);
+            return SendMessageW(popup, WM_COMMAND, Some(id), Some(LPARAM(button.0 as isize)));
+        }
+        let original = GetClassLongPtrW(button, GCLP_WNDPROC);
+        CallWindowProcW(
+            std::mem::transmute::<usize, WNDPROC>(original),
+            button,
+            message,
+            wparam,
+            lparam,
+        )
     }
 }
 

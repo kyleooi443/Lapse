@@ -97,20 +97,18 @@ fn lapse_works_in_the_background_and_after_a_move() {
     // macOS starts it in whole minutes and does not let Lapse take files back out of Trash.
     #[cfg(windows)]
     {
-        let files = app.window(&new).unwrap().snapshot.files;
-        let id = files
-            .iter()
-            .find(|f| f.name == "one.txt")
-            .unwrap()
-            .id
-            .clone();
+        // A file has another id once it is in the Recycle Bin, so this asks each time.
+        let id = || {
+            let files = app.window(&new).unwrap().snapshot.files;
+            files.into_iter().find(|f| f.name == "one.txt").unwrap().id
+        };
         let soon = chrono::Utc::now() + chrono::TimeDelta::seconds(3);
-        app.act(Action::Keep, std::slice::from_ref(&id), Some(soon))
-            .unwrap();
+        app.act(Action::Keep, &[id()], Some(soon)).unwrap();
         wait_until(&app, &new, "a deadline is met", |files| {
             has(files, "one.txt", View::Trashed)
         });
         assert!(!downloads.join("one.txt").exists());
+        let id = id();
         let events = app.store().unwrap().history(&id).unwrap();
         let place = events.into_iter().rev().find_map(|e| e.trash_path).unwrap();
         assert!(place.exists(), "{place:?}");
