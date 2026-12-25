@@ -156,7 +156,7 @@ impl Signals {
         let mut handles = vec![self.stop, self.wake];
         handles.extend(folder.map(|changes| changes.0));
         let time = time.map_or(INFINITE, |time| {
-            // Rounded up, so it never wakes just before a deadline.
+            // Rounded up. Windows can still wake up to one clock tick early, so callers check the time.
             u32::try_from(time.as_millis() + 1).unwrap_or(INFINITE - 1)
         });
         // SAFETY: all handles are open.
@@ -224,7 +224,8 @@ mod tests {
         let start = Instant::now();
         let time = Duration::from_millis(80);
         assert_eq!(signals.wait(None, Some(time)), Woken::Look);
-        assert!(start.elapsed() >= time);
+        // Windows counts waits in clock ticks of up to 15.6 ms, so one can end that much early.
+        assert!(start.elapsed() >= time - Duration::from_millis(16));
         jobs.wake_at(None).unwrap();
         assert_eq!(signals.wait(None, None), Woken::Look);
         jobs.signal("stop");
