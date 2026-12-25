@@ -194,8 +194,9 @@ impl App {
         let folders = load_folders(store)?;
         let folders: Vec<&Path> = folders.iter().map(|f| f.dir.path.as_path()).collect();
         self.stop_jobs()?;
-        self.jobs.install(&command, &folders)?;
+        // First, because on Windows the new program checks that it is the right one.
         store.set_setting("program", utf8(program)?)?;
+        self.jobs.install(&command, &folders)?;
         self.refresh_timer(store)
     }
 
@@ -253,17 +254,34 @@ impl App {
         Ok(folders.iter().map(time).collect())
     }
 
+    /// Whether `program` is the one that should wait in the background.
+    #[cfg(windows)]
+    fn is_wanted(&self, program: &Path) -> Result<bool> {
+        let wanted = self.store()?.setting("program")?;
+        Ok(self.jobs.is_on() && wanted.as_deref() == Some(utf8(program)?))
+    }
+
     /// Windows starts this at sign-in. It looks, asks and acts, then sleeps until a file or a
     /// deadline comes.
     #[cfg(windows)]
     pub fn run(&self) -> Result<()> {
         use crate::system::{Changes, Signals, Woken};
+        let me = real_path(&std::env::current_exe()?)?;
         // A second one waits here until the first has stopped.
-        let _only_one = self.lock("watch")?;
+        let _only_one = loop {
+            if let Some(lock) = self.try_lock("watch")? {
+                break lock;
+            }
+            if !self.is_wanted(&me)? {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        };
         let signals = Signals::new(&self.jobs)?;
         let mut changes: Vec<(PathBuf, Changes)> = vec![];
         loop {
-            if !self.jobs.is_on() {
+            // The signal to stop is lost if it came before this program listened for it.
+            if !self.is_wanted(&me)? {
                 return Ok(());
             }
             let folders = load_folders(&self.store()?)?;

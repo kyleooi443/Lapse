@@ -111,11 +111,26 @@ fn lapse_works_in_the_background_and_after_a_move() {
     // The app moves. The next look at the window repairs it.
     let new = place("new");
     if cfg!(windows) {
-        // A running program cannot be deleted, so here the user has to turn Lapse off first.
+        // Both programs start before either can listen for the signal to stop.
+        app.turn_off().unwrap();
+        let watch = fs::File::create(home.join("watch.lock")).unwrap();
+        let give_up = Instant::now() + Duration::from_secs(10);
+        while watch.try_lock().is_err() {
+            assert!(Instant::now() < give_up, "it does not stop");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        app.turn_on(&old, None, None).unwrap();
         app.window(&new).unwrap();
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(1));
     }
-    fs::remove_dir_all(old.parent().unwrap()).unwrap();
+    // Windows does not delete a program that still runs.
+    let give_up = Instant::now() + Duration::from_secs(10);
+    while let Err(error) = fs::remove_dir_all(old.parent().unwrap()) {
+        assert!(Instant::now() < give_up, "the old one still runs: {error}");
+        std::thread::sleep(Duration::from_millis(200));
+        // While Lapse is busy, the next look repairs the move.
+        app.window(&new).unwrap();
+    }
     // Not while Lapse is busy: then the next look does it.
     let give_up = Instant::now() + Duration::from_secs(10);
     while !app.window(&new).unwrap().watching {
