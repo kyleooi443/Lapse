@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 app=${1:-target/Lapse.app}
+version=$(plutil -extract version raw apps/desktop/src-tauri/tauri.conf.json)
 npm --prefix apps/desktop run build
 cargo build --release --locked -p lapse-agent -p lapse-window
 
@@ -21,7 +22,7 @@ bundle() {
   <key>CFBundleExecutable</key><string>$3</string>
   <key>CFBundleIconFile</key><string>Lapse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDownloadsFolderUsageDescription</key><string>Lapse looks for new files here so it can ask how long to keep them.</string>
