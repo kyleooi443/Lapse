@@ -1648,6 +1648,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "lapse-agent",
+ "lapse-popup",
  "serde",
  "tauri",
  "tauri-build",

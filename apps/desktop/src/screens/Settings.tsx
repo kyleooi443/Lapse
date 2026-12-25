@@ -51,11 +51,10 @@ function Switch({ icon, label, checked, onChange, children }: {
 
 export function SettingsScreen() {
   const { state, dispatch } = useLapse();
-  const folder = state.folder ?? "Downloads";
   return (
     <div className="settings">
-      <Group title="New downloads">
-        <Switch icon="download" label="Ask how long to keep new downloads" checked={state.askNew}
+      <Group title="New files">
+        <Switch icon="download" label="Ask how long to keep new files" checked={state.askNew}
           onChange={(on) => dispatch({ type: "askNew", on })}>
           When this is off, new files wait quietly in To decide.
         </Switch>
@@ -72,15 +71,28 @@ export function SettingsScreen() {
         </Switch>
       </Group>
 
-      <Group title="Watched folder">
-        <Row icon="folder" title={folder} end={
-          <button type="button" className="btn" aria-label={`${state.watching ? "Stop" : "Start"} watching ${folder}`}
-            onClick={() => dispatch({ type: "watch", on: !state.watching })}>
+      <Group title="Watched folders">
+        {state.folders.map(({ id, name, place, problem }) => (
+          <Row key={id} icon={problem ? "warning" : "folder"} title={name} end={state.folders.length > 1 && (
+            <button type="button" className="btn" aria-label={`Remove ${name}`} title={`Stop watching ${name}`}
+              onClick={() => dispatch({ type: "removeFolder", id })}>
+              Remove
+            </button>
+          )}>
+            <p className="folder-place" title={place}>{place}</p>
+            {problem && <p>{problem}</p>}
+          </Row>
+        ))}
+        <div className="settings-row folder-actions">
+          <button type="button" className="btn" onClick={() => dispatch({ type: "addFolders" })}>Add folders…</button>
+          <button type="button" className="btn" onClick={() => dispatch({ type: "watch", on: !state.watching })}>
             {state.watching ? "Stop watching" : "Start watching"}
           </button>
-        }>
-          <p>{state.watching ? "Lapse asks about files that arrive here." : "Lapse is off. Nothing expires."}</p>
-        </Row>
+          <p>
+            {state.watching ? "Lapse asks about files that arrive in these folders, not in folders inside them."
+              : "Lapse is off. Nothing expires."}
+          </p>
+        </div>
       </Group>
 
       <Group title="About Lapse">
@@ -95,8 +107,8 @@ export function SettingsScreen() {
         <Row icon="later" title="When Lapse runs">
           <p>
             {isWindows
-              ? "A small background watcher looks for new downloads and deadlines. You do not need to keep this window open."
-              : "macOS starts Lapse for a new download or a deadline, and Lapse closes again. You do not need to keep this window open."}{" "}
+              ? "A small background watcher looks for new files and deadlines. You do not need to keep this window open."
+              : "macOS starts Lapse for a new file or a deadline, and Lapse closes again. You do not need to keep this window open."}{" "}
             If your computer is off or asleep when a file is due, the file waits for you in To decide.
           </p>
         </Row>

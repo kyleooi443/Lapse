@@ -19,11 +19,13 @@
 
 You can change your mind at any time in the Lapse window. It also lets you pick 90 days or your own date.
 
+Lapse watches Downloads. To watch other folders too, open **Settings** and choose **Add folders…**.
+
 ## What keeps your files safe
 
 - Lapse never deletes a file for good. It only moves files to the Trash or Recycle Bin.
 - If a file changed after you chose, or its time passed while the computer was off, Lapse asks you first.
-- Files that were in Downloads before you turned Lapse on stay where they are, unless you schedule them.
+- Files that were already in a folder when Lapse began to watch it stay where they are, unless you schedule them.
 - There is no account, and your files and their names stay on your computer.
 
 ## Get Lapse
@@ -68,9 +70,10 @@ This makes `target/Lapse.app`.
 
 ## What it can't do yet
 
-- It watches only your Downloads folder.
+- It does not look into folders inside a watched folder.
+- It cannot watch folders that are kept in iCloud or OneDrive.
 - The Mac app does not run on Intel Macs.
-- On Windows, it does not ask about files that you move into Downloads from the same drive.
+- On Windows, it does not ask about files that you move into a watched folder from the same drive.
 
 ## Work on Lapse
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::names::{event_name, state_from_name, state_name};
 
-pub(crate) const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+pub(crate) const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("folders.sql")];
 
 #[derive(Debug)]
 pub enum Error {
@@ -65,6 +65,16 @@ pub struct StoredFile {
     pub id: String,
     pub info: FileInfo,
     pub record: FileRecord,
+}
+
+/// A folder that Lapse watches. The ids are opaque.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folder {
+    pub path: PathBuf,
+    pub volume: String,
+    pub object_id: String,
+    /// Files that were there before this time are not new.
+    pub since: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +222,59 @@ impl Store {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [key, value],
         )?;
+        Ok(())
+    }
+
+    /// In the order that the user added them.
+    pub fn folders(&self) -> Result<Vec<Folder>, Error> {
+        let mut query = self
+            .conn
+            .prepare("SELECT path, volume, object_id, since_utc FROM folders ORDER BY rowid")?;
+        let mut rows = query.query([])?;
+        let mut folders = Vec::new();
+        while let Some(row) = rows.next()? {
+            folders.push(Folder {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                volume: row.get(1)?,
+                object_id: row.get(2)?,
+                since: read_time(row.get(3)?)?,
+            });
+        }
+        Ok(folders)
+    }
+
+    /// Replaces all watched folders. Schedules in a folder that is no longer watched are
+    /// cancelled, because Lapse does not touch files there.
+    pub fn set_folders(&mut self, folders: &[Folder], clock: &impl Clock) -> Result<(), Error> {
+        let old = self.folders()?;
+        let files = self.files()?;
+        let tx = self.write()?;
+        tx.execute("DELETE FROM folders", [])?;
+        for folder in folders {
+            tx.execute(
+                "INSERT INTO folders (path, volume, object_id, since_utc) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    folder.path.to_str().ok_or(Error::NonUtf8Path)?,
+                    folder.volume,
+                    folder.object_id,
+                    folder.since.timestamp_micros(),
+                ],
+            )?;
+        }
+        let kept = |id: &str| folders.iter().any(|f| f.object_id == id);
+        for gone in old.iter().filter(|f| !kept(&f.object_id)) {
+            for file in &files {
+                if file.record.schedule().is_some() && file.info.path.parent() == Some(&gone.path) {
+                    let revision = file.record.revision();
+                    match record(&tx, &file.id, Event::Cancel, revision, clock, None) {
+                        // A file that is being moved right now has no schedule to cancel.
+                        Ok(_) | Err(Error::Transition(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

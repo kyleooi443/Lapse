@@ -3,10 +3,13 @@ use lapse_agent::app::{App, Window};
 use lapse_agent::desk::{Action, Before, Outcome};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 /// One command at a time, so the window never waits for a lock that it holds itself.
 struct Lapse(Mutex<App>);
+
+/// Held while the folder picker is open.
+struct Picker(Mutex<()>);
 
 type Reply<T> = Result<T, String>;
 
@@ -63,7 +66,55 @@ fn set_watching(lapse: State<Lapse>, on: bool) -> Reply<()> {
     if !on {
         return reply(app.turn_off());
     }
-    reply(background_part().and_then(|program| app.turn_on(&program, &app.downloads(), None)))
+    reply(background_part().and_then(|program| app.turn_on(&program, None, None)))
+}
+
+/// Shows the system's folder picker, so the page never names a path. Returns the names of the
+/// folders that were added.
+#[tauri::command(async)]
+fn add_folders(
+    window: WebviewWindow,
+    lapse: State<Lapse>,
+    picker: State<Picker>,
+) -> Reply<Vec<String>> {
+    // A second click while the picker opens does nothing.
+    let Ok(_open) = picker.0.try_lock() else {
+        return Ok(vec![]);
+    };
+    let paths = reply(choose_folders(&window))?;
+    if paths.is_empty() {
+        return Ok(vec![]);
+    }
+    reply(lapse.app().add_folders(&paths))?;
+    let names = paths.iter().filter_map(|path| path.file_name());
+    Ok(names
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect())
+}
+
+#[tauri::command(async)]
+fn remove_folder(lapse: State<Lapse>, id: String) -> Reply<()> {
+    reply(lapse.app().remove_folder(&id))
+}
+
+#[cfg(windows)]
+fn choose_folders(window: &WebviewWindow) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let owner = window.hwnd()?.0 as isize;
+    Ok(lapse_popup::choose_folders(Some(owner))?)
+}
+
+#[cfg(target_os = "macos")]
+fn choose_folders(window: &WebviewWindow) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let (send, picked) = std::sync::mpsc::channel();
+    let owner = window.clone();
+    window.run_on_main_thread(move || {
+        if let Ok(owner) = owner.ns_window() {
+            // SAFETY: Tauri returns its live window, on the main thread.
+            unsafe { lapse_popup::choose_folders(owner, move |paths| drop(send.send(paths))) };
+        }
+    })?;
+    // Nothing arrives if the window closed meanwhile.
+    Ok(picked.recv().unwrap_or_default())
 }
 
 /// The program that Windows starts. It is next to this one.
@@ -87,6 +138,7 @@ pub fn start() {
     let app = App::locate(home.as_deref()).expect("cannot open the Lapse folder");
     tauri::Builder::default()
         .manage(Lapse(Mutex::new(app)))
+        .manage(Picker(Mutex::new(())))
         .invoke_handler(tauri::generate_handler![
             read,
             act,
@@ -94,7 +146,9 @@ pub fn start() {
             set_paused,
             set_ask_new,
             set_remind,
-            set_watching
+            set_watching,
+            add_folders,
+            remove_folder
         ])
         .run(tauri::generate_context!())
         .expect("cannot open the Lapse window");

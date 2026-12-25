@@ -1,5 +1,5 @@
 import type { ScreenProps } from "../App";
-import { useLapse } from "../store";
+import { folderNames, useLapse } from "../store";
 import { Empty, FileGroup, StatusNotice } from "../ui";
 import "./files.css";
 
@@ -15,7 +15,7 @@ export function Decide({ files, list }: ScreenProps) {
         files={added} list={list} checkable />
       {files.length === 0 && (
         <Empty icon="decide" title="Nothing to decide">
-          New files in {state.folder ?? "Downloads"} appear here. You can also{" "}
+          New files in {folderNames(state)} appear here. You can also{" "}
           <a className="link" href="#/scheduled">see what is scheduled</a>.
         </Empty>
       )}

@@ -58,3 +58,22 @@ test("reminders are off until the user turns them on", async () => {
   expect(start.remind).toBe(false);
   expect((await send({ type: "remind", on: true })).calls).toEqual([["set_remind", { on: true }]]);
 });
+
+test("the page never names the folder that it adds", async () => {
+  const calls: [string, unknown][] = [];
+  const pick = (names: string[]) => (async (command: string, args: unknown) => {
+    calls.push([command, args]);
+    return names;
+  }) as Invoke;
+  expect((await perform(pick(["Desktop", "Notes"]), start, { type: "addFolders" }))?.text).toMatch(/Desktop and Notes/);
+  expect(calls).toEqual([["add_folders", undefined]]);
+  expect(await perform(pick([]), start, { type: "addFolders" })).toBeUndefined();
+  expect((await perform(pick(["Desktop"]), { ...start, watching: false }, { type: "addFolders" }))?.text).toMatch(/still off/);
+});
+
+test("a removed folder says what happens to its files", async () => {
+  const id = start.folders[0]!.id;
+  const { calls, toast } = await send({ type: "removeFolder", id });
+  expect(calls).toEqual([["remove_folder", { id }]]);
+  expect(toast?.text).toMatch(/not watch Downloads.*stay where they are.*cancelled/);
+});

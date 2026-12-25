@@ -24,12 +24,12 @@ fn main() {
 mod cli {
     use chrono::Local;
     use lapse_agent::app::App;
-    use lapse_agent::disk::load_folder;
+    use lapse_agent::disk::load_folders;
     use std::error::Error;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     const USAGE: &str = "Usage:
-  lapse-agent install <folder> [--demo]   Ask about new files in this folder
+  lapse-agent install <folder>... [--demo] Ask about new files in these folders
   lapse-agent status                      Show tracked files
   lapse-agent uninstall                   Stop Lapse. Files stay where they are
   lapse-agent run                         Used by the system
@@ -52,10 +52,11 @@ Options:
         let app = App::locate(test_home.as_deref())?;
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         match args[..] {
-            ["install", folder] => {
+            ["install", ref folders @ ..] if !folders.is_empty() => {
                 let program = std::env::current_exe()?;
-                app.turn_on(&program, Path::new(folder), Some(demo.is_some()))?;
-                println!("Lapse will ask about new files in {folder}.");
+                let paths: Vec<PathBuf> = folders.iter().map(PathBuf::from).collect();
+                app.turn_on(&program, Some(&paths), Some(demo.is_some()))?;
+                println!("Lapse will ask about new files in {}.", folders.join(", "));
                 Ok(())
             }
             ["run"] => app.run(),
@@ -71,9 +72,13 @@ Options:
 
     fn status(app: &App) -> Result<(), Box<dyn Error>> {
         let store = app.store()?;
-        match load_folder(&store)? {
-            Some(folder) if app.jobs.is_on() => println!("Watching {}", folder.path.display()),
-            _ => println!("Not installed"),
+        let folders = load_folders(&store)?;
+        if folders.is_empty() || !app.jobs.is_on() {
+            println!("Not installed");
+        } else {
+            for folder in folders {
+                println!("Watching {}", folder.dir.path.display());
+            }
         }
         for file in store.files()? {
             let when = file.record.schedule().map_or(String::new(), |s| {

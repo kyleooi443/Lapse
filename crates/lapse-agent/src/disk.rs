@@ -1,25 +1,41 @@
 //! The real files and the real popup. The platform and popup crates hide what differs by system.
 
 use crate::engine::{Ask, Disk, Found, Question, Scan};
+use chrono::{DateTime, Utc};
+use lapse_core::clock::SystemClock;
 use lapse_platform::{
     ApprovedDir, Comparison, FileIdentity, ObjectId, Reason, Rejection, Removal, added_at,
     identify, is_being_written, is_in_use, move_exclusive, move_to_trash,
 };
 use lapse_popup::{Answer, Prompt};
-use lapse_storage::{Error, FileCheck, FileInfo, Store, TrashError};
+use lapse_storage::{Error, FileCheck, FileInfo, Folder, Store, TrashError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{fs, io};
 
 const NANOS: i64 = 1_000_000_000;
 
+/// A folder that Lapse watches.
+#[derive(Debug, Clone)]
+pub struct Watched {
+    pub dir: ApprovedDir,
+    /// Files that were there before this time are never touched.
+    pub since: DateTime<Utc>,
+}
+
 pub struct SystemDisk {
-    pub folder: ApprovedDir,
+    pub folders: Vec<Watched>,
     /// Files pass through here on their way to Trash.
     pub staging: PathBuf,
 }
 
 impl SystemDisk {
+    /// The watched folder that `file` is directly inside of.
+    fn folder_of(&self, file: &Path) -> Option<&ApprovedDir> {
+        let mut dirs = self.folders.iter().map(|folder| &folder.dir);
+        dirs.find(|dir| file.parent() == Some(dir.path.as_path()))
+    }
+
     /// Puts back files that a crash left half way.
     pub fn recover(&self) -> io::Result<()> {
         fs::create_dir_all(&self.staging)?;
@@ -29,10 +45,16 @@ impl SystemDisk {
             let Ok(files) = fs::read_dir(&operation) else {
                 continue;
             };
+            // The name ends with the id of the folder. Older versions knew only one folder.
+            let name = operation.file_name().unwrap_or_default().to_string_lossy();
+            let from = |f: &&Watched| name.ends_with(&staging_end(&f.dir));
+            let Some(home) = self.folders.iter().find(from).or(self.folders.first()) else {
+                continue;
+            };
             for file in files {
                 let file = file?;
                 // If the name is taken, the file stays here and is tried again next time.
-                let _ = move_exclusive(&file.path(), &self.folder.path.join(file.file_name()));
+                let _ = move_exclusive(&file.path(), &home.dir.path.join(file.file_name()));
             }
             // Fails unless empty.
             let _ = fs::remove_dir(&operation);
@@ -44,38 +66,30 @@ impl SystemDisk {
 impl Disk for SystemDisk {
     fn scan(&self) -> io::Result<Scan> {
         let mut scan = Scan::default();
-        for entry in fs::read_dir(&self.folder.path)? {
-            let path = entry?.path();
-            if is_unfinished(&path) {
-                continue;
-            }
-            // Not eligible, unreadable, or gone again: leave it alone.
-            let (Ok(file), Ok(added)) = (identify(&path, &self.folder), added_at(&path)) else {
-                continue;
-            };
-            let modified = fs::metadata(&path).and_then(|m| m.modified());
-            let settled = modified.is_ok_and(|at| {
-                let age = SystemTime::now().duration_since(at);
-                // A date in the future says nothing about whether the file is finished.
-                age.map_or(true, |age| age > Duration::from_secs(2))
-            });
-            if settled && !is_being_written(&path) {
-                scan.files.push(Found {
-                    info: to_info(path, &file),
-                    added_at: added.into(),
-                });
-            } else {
-                scan.busy = true;
+        let mut seen = false;
+        let mut refused = None;
+        for folder in &self.folders {
+            match scan_folder(folder, &mut scan) {
+                Ok(()) => seen = true,
+                // One folder that is gone or locked must not stop the others.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => refused = Some(error),
             }
         }
-        Ok(scan)
+        match refused {
+            Some(error) if !seen => Err(error),
+            _ => Ok(scan),
+        }
     }
 
     fn check(&self, info: &FileInfo) -> FileCheck {
         let Some(expected) = to_identity(info) else {
             return FileCheck::Changed;
         };
-        match identify(&info.path, &self.folder) {
+        let Some(folder) = self.folder_of(&info.path) else {
+            return FileCheck::NoAccess;
+        };
+        match identify(&info.path, folder) {
             Ok(now) => match expected.compare(&now) {
                 Comparison::Same if is_in_use(&info.path) => FileCheck::Busy,
                 Comparison::Same => FileCheck::Verified,
@@ -84,7 +98,7 @@ impl Disk for SystemDisk {
             },
             Err(Rejection::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
                 // An unreachable folder does not mean the file is gone.
-                if self.folder.path.is_dir() {
+                if folder.path.is_dir() {
                     FileCheck::Missing
                 } else {
                     FileCheck::NoAccess
@@ -97,8 +111,13 @@ impl Disk for SystemDisk {
 
     fn trash(&self, info: &FileInfo, operation: &str) -> Result<Option<PathBuf>, TrashError> {
         let expected = to_identity(info).ok_or(TrashError::NotMoved("bad_identity"))?;
-        let staging = self.staging.join(operation);
-        match move_to_trash(&info.path, &self.folder, &expected, &staging) {
+        let folder = self
+            .folder_of(&info.path)
+            .ok_or(TrashError::NotMoved("not_watched"))?;
+        let staging = self
+            .staging
+            .join(format!("{operation}{}", staging_end(folder)));
+        match move_to_trash(&info.path, folder, &expected, &staging) {
             Removal::Trashed { location } => Ok(Some(location)),
             Removal::NotRemoved(Reason::TrashFailed(_)) => {
                 Err(TrashError::NotMoved("trash_refused"))
@@ -115,6 +134,45 @@ impl Disk for SystemDisk {
     fn put_back(&self, from: &Path, to: &Path) -> io::Result<()> {
         move_exclusive(from, to)
     }
+
+    fn watches(&self, file: &Path) -> bool {
+        self.folder_of(file).is_some()
+    }
+}
+
+fn scan_folder(folder: &Watched, scan: &mut Scan) -> io::Result<()> {
+    for entry in fs::read_dir(&folder.dir.path)? {
+        let path = entry?.path();
+        if is_unfinished(&path) {
+            continue;
+        }
+        // Not eligible, unreadable, or gone again: leave it alone.
+        let (Ok(file), Ok(added)) = (identify(&path, &folder.dir), added_at(&path)) else {
+            continue;
+        };
+        let modified = fs::metadata(&path).and_then(|m| m.modified());
+        let settled = modified.is_ok_and(|at| {
+            let age = SystemTime::now().duration_since(at);
+            // A date in the future says nothing about whether the file is finished.
+            age.map_or(true, |age| age > Duration::from_secs(2))
+        });
+        if settled && !is_being_written(&path) {
+            let added_at = added.into();
+            scan.files.push(Found {
+                info: to_info(path, &file),
+                added_at,
+                is_new: added_at > folder.since,
+            });
+        } else {
+            scan.busy = true;
+        }
+    }
+    Ok(())
+}
+
+/// Says which folder a file in staging came from.
+fn staging_end(folder: &ApprovedDir) -> String {
+    format!(" {}", id_text(&folder.id))
 }
 
 /// Browsers download under another name and rename the file at the end, which starts Lapse again.
@@ -217,31 +275,112 @@ impl Ask for Popup {
     }
 }
 
-pub fn save_folder(store: &mut Store, folder: &ApprovedDir) -> Result<(), Error> {
-    let path = folder.path.to_str().ok_or(Error::NonUtf8Path)?;
-    store.set_setting("folder.path", path)?;
-    store.set_setting("folder.volume", &folder.id.volume_uuid)?;
-    store.set_setting("folder.id", &id_text(&folder.id))
+pub fn save_folders(store: &mut Store, folders: &[Watched]) -> Result<(), Error> {
+    let folders: Vec<Folder> = folders
+        .iter()
+        .map(|folder| Folder {
+            path: folder.dir.path.clone(),
+            volume: folder.dir.id.volume_uuid.clone(),
+            object_id: id_text(&folder.dir.id),
+            since: folder.since,
+        })
+        .collect();
+    store.set_folders(&folders, &SystemClock)
 }
 
-pub fn load_folder(store: &Store) -> Result<Option<ApprovedDir>, Error> {
-    let get = |key| store.setting(key);
-    let (Some(path), Some(volume), Some(id)) = (
-        get("folder.path")?,
-        get("folder.volume")?,
-        get("folder.id")?,
-    ) else {
-        return Ok(None);
-    };
-    Ok(parse_id(volume, &id).map(|id| ApprovedDir {
-        path: path.into(),
-        id,
-    }))
+pub fn load_folders(store: &Store) -> Result<Vec<Watched>, Error> {
+    let folders = store.folders()?.into_iter().filter_map(|folder| {
+        Some(Watched {
+            dir: ApprovedDir {
+                path: folder.path,
+                id: parse_id(folder.volume, &folder.object_id)?,
+            },
+            since: folder.since,
+        })
+    });
+    Ok(folders.collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn watched(folder: &Path) -> Watched {
+        Watched {
+            dir: ApprovedDir::approve(folder).unwrap(),
+            since: Utc::now() - chrono::TimeDelta::hours(1),
+        }
+    }
+
+    /// Two watched folders with one finished file each.
+    fn two_folders() -> (tempfile::TempDir, SystemDisk) {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let folders = ["Downloads", "Desktop"].map(|name| {
+            let dir = base.join(name);
+            fs::create_dir(&dir).unwrap();
+            let file = fs::File::create(dir.join("a.txt")).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(60))
+                .unwrap();
+            watched(&dir)
+        });
+        let disk = SystemDisk {
+            folders: folders.to_vec(),
+            staging: base.join("staging"),
+        };
+        (temp, disk)
+    }
+
+    #[test]
+    fn every_folder_is_scanned_with_its_own_start() {
+        let (_temp, mut disk) = two_folders();
+        disk.folders[1].since = Utc::now() + chrono::TimeDelta::hours(1);
+        let new: Vec<bool> = disk
+            .scan()
+            .unwrap()
+            .files
+            .iter()
+            .map(|f| f.is_new)
+            .collect();
+        assert_eq!(new, [true, false]);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_does_not_stop_the_others() {
+        let (_temp, disk) = two_folders();
+        let files = disk.scan().unwrap().files;
+        fs::remove_dir_all(&disk.folders[0].dir.path).unwrap();
+        assert_eq!(disk.scan().unwrap().files.len(), 1);
+        // Its files may come back, so they are not called missing.
+        assert_eq!(disk.check(&files[0].info), FileCheck::NoAccess);
+        assert_eq!(disk.check(&files[1].info), FileCheck::Verified);
+        // With no folder left, the window must still open, so that another one can be added.
+        fs::remove_dir_all(&disk.folders[1].dir.path).unwrap();
+        assert!(disk.scan().unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn a_file_outside_the_watched_folders_is_never_removed() {
+        let (_temp, mut disk) = two_folders();
+        let files = disk.scan().unwrap().files;
+        disk.folders.remove(1);
+        assert_eq!(disk.check(&files[1].info), FileCheck::NoAccess);
+        assert!(disk.trash(&files[1].info, "op").is_err());
+        assert!(files[1].info.path.exists());
+        assert!(disk.watches(&files[0].info.path) && !disk.watches(&files[1].info.path));
+    }
+
+    #[test]
+    fn crash_leftovers_go_back_to_their_own_folder() {
+        let (_temp, disk) = two_folders();
+        let desktop = &disk.folders[1].dir;
+        let left = disk.staging.join(format!("op-1{}", staging_end(desktop)));
+        fs::create_dir_all(&left).unwrap();
+        fs::write(left.join("b.txt"), "mine").unwrap();
+        disk.recover().unwrap();
+        assert!(desktop.path.join("b.txt").exists());
+        assert!(!disk.folders[0].dir.path.join("b.txt").exists());
+    }
 
     #[test]
     fn unfinished_downloads_wait() {
@@ -280,7 +419,7 @@ mod tests {
         let folder = base.join("folder");
         fs::create_dir(&folder).unwrap();
         let disk = SystemDisk {
-            folder: ApprovedDir::approve(&folder).unwrap(),
+            folders: vec![watched(&folder)],
             staging: base.join("staging"),
         };
         fs::create_dir_all(disk.staging.join("one")).unwrap();
@@ -298,7 +437,7 @@ mod tests {
         let folder = base.join("folder");
         fs::create_dir(&folder).unwrap();
         let disk = SystemDisk {
-            folder: ApprovedDir::approve(&folder).unwrap(),
+            folders: vec![watched(&folder)],
             staging: base.join("staging"),
         };
         for (operation, name) in [("one", "free.txt"), ("two", "taken.txt")] {

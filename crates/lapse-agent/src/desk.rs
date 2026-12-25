@@ -2,7 +2,7 @@
 //! The window sends ids and choices only. It never names a path.
 
 use crate::engine::{
-    Disk, Keep, decide, is_decided, is_gone, is_partial, remove_reviewed, settle_returned,
+    Disk, Found, Keep, decide, is_decided, is_gone, is_partial, remove_reviewed, settle_returned,
     why_review,
 };
 use chrono::{DateTime, Utc};
@@ -26,6 +26,8 @@ pub enum View {
     Untracked,
     Trashed,
     Missing,
+    /// In a folder that Lapse does not watch any more.
+    Unwatched,
 }
 
 /// Times are milliseconds since 1970 UTC, as JavaScript uses them.
@@ -103,13 +105,12 @@ pub struct Desk<'a, C, D> {
     pub store: &'a mut Store,
     pub clock: &'a C,
     pub disk: &'a D,
-    pub installed_at: DateTime<Utc>,
 }
 
 /// A file on disk, in the database, or both.
 struct Known {
     id: String,
-    live: Option<(FileInfo, DateTime<Utc>)>,
+    live: Option<Found>,
     stored: Option<StoredFile>,
 }
 
@@ -174,19 +175,19 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
                 continue;
             }
             let done = match (action, &file.live, &file.stored) {
-                (Action::Keep, Some((live, _)), _) => {
+                (Action::Keep, Some(Found { info: live, .. }), _) => {
                     let Some(until) = until else { continue };
                     decide(self.store, self.clock, live, Keep::Until(until)).map(|()| true)
                 }
-                (Action::Protect, Some((live, _)), _) => {
+                (Action::Protect, Some(Found { info: live, .. }), _) => {
                     decide(self.store, self.clock, live, Keep::Never).map(|()| true)
                 }
-                (Action::Dismiss, Some((live, _)), _) => {
+                (Action::Dismiss, Some(Found { info: live, .. }), _) => {
                     decide(self.store, self.clock, live, Keep::NotNow).map(|()| true)
                 }
                 (Action::Cancel, _, Some(stored)) => self.apply(stored, Event::Cancel),
                 (Action::Unprotect, _, Some(stored)) => self.apply(stored, Event::Unprotect),
-                (Action::Trash, Some((live, _)), Some(stored)) => {
+                (Action::Trash, Some(Found { info: live, .. }), Some(stored)) => {
                     remove_reviewed(self.store, self.clock, self.disk, stored, live)
                         .map(|state| state == State::Trashed)
                 }
@@ -215,7 +216,7 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
     }
 
     fn take_back(&mut self, file: &Known, target: &Before) -> Result<bool, Error> {
-        let (Some((live, _)), Some(stored)) = (&file.live, &file.stored) else {
+        let (Some(Found { info: live, .. }), Some(stored)) = (&file.live, &file.stored) else {
             return Ok(false);
         };
         let reopen = match stored.record.state() {
@@ -231,7 +232,9 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
                 Some(until) if until > self.clock.now() => Keep::Until(until),
                 _ => return Ok(false),
             },
-            View::Review | View::Trashed | View::Missing => return Ok(false),
+            View::Review | View::Trashed | View::Missing | View::Unwatched => {
+                return Ok(false);
+            }
         };
         if let Some(event) = reopen {
             self.apply(stored, event)?;
@@ -250,10 +253,12 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
         };
         match self.disk.put_back(&from, &stored.info.path) {
             // Seeing the file in its folder again is what marks it as restored.
-            Ok(()) => {
+            Ok(()) if self.disk.watches(&stored.info.path) => {
                 self.look()?;
                 Ok(true)
             }
+            // Nobody looks into that folder any more.
+            Ok(()) => self.apply(stored, Event::Restore),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 outcome.locked_in_trash = Some(from);
                 Ok(false)
@@ -277,7 +282,7 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
         let mut live: HashMap<(Vec<u8>, Vec<u8>), _> = scan
             .files
             .iter()
-            .filter(|f| !is_partial(&f.info, &scan) || f.added_at <= self.installed_at)
+            .filter(|f| !is_partial(&f.info, &scan) || !f.is_new)
             .map(|f| (key(&f.info), f))
             .collect();
         for mut stored in self.store.files()? {
@@ -299,7 +304,7 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
                 } else {
                     file_id(&stored.info)
                 },
-                live: found.map(|f| (f.info.clone(), f.added_at)),
+                live: found.cloned(),
                 stored: Some(stored),
             });
         }
@@ -308,7 +313,7 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
         rest.sort_by(|a, b| a.info.path.cmp(&b.info.path));
         known.extend(rest.into_iter().map(|f| Known {
             id: file_id(&f.info),
-            live: Some((f.info.clone(), f.added_at)),
+            live: Some(f.clone()),
             stored: None,
         }));
         Ok(known)
@@ -317,12 +322,12 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
     fn item(&self, file: &Known, events: &[FileEvent]) -> Item {
         let stored = file.stored.as_ref();
         let info = match (&file.live, stored) {
-            (Some((live, _)), _) => live,
+            (Some(live), _) => &live.info,
             (None, Some(stored)) => &stored.info,
             (None, None) => unreachable!("a file is on disk or has a record"),
         };
         let added_at = match (&file.live, events.first()) {
-            (Some((_, added_at)), _) => *added_at,
+            (Some(live), _) => live.added_at,
             (None, Some(first)) => first.occurred_at,
             (None, None) => self.clock.now(),
         };
@@ -332,7 +337,7 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
             .filter(|_| state != View::Missing);
         let scheduled_at = events.iter().rev().find(|e| e.event == "schedule");
         let reason = events.last().and_then(|e| e.reason.as_deref());
-        let changed = matches!((&file.live, stored), (Some((l, _)), Some(s)) if *l != s.info);
+        let changed = matches!((&file.live, stored), (Some(l), Some(s)) if l.info != s.info);
         Item {
             id: file.id.clone(),
             name: text(info.path.file_name()),
@@ -351,12 +356,15 @@ impl<C: Clock, D: Disk> Desk<'_, C, D> {
 
     fn view(&self, file: &Known) -> View {
         let Some(stored) = &file.stored else {
-            let is_new = file.live.as_ref().is_some_and(|f| f.1 > self.installed_at);
+            let is_new = file.live.as_ref().is_some_and(|f| f.is_new);
             return if is_new { View::New } else { View::Untracked };
         };
         let state = stored.record.state();
         if state == State::Trashed {
             return View::Trashed;
+        }
+        if file.live.is_none() && !self.disk.watches(&stored.info.path) {
+            return View::Unwatched;
         }
         if file.live.is_none()
             && (is_gone(state) || self.disk.check(&stored.info) == FileCheck::Missing)

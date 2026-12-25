@@ -15,12 +15,14 @@ pub const TRASH: &str = if cfg!(windows) {
     "Trash"
 };
 
-/// A file that looks finished, directly inside the watched folder.
+/// A file that looks finished, directly inside a watched folder.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub info: FileInfo,
     /// When it arrived in the folder.
     pub added_at: DateTime<Utc>,
+    /// Whether it arrived after Lapse began to watch that folder. Other files are never touched.
+    pub is_new: bool,
 }
 
 #[derive(Debug, Default)]
@@ -38,6 +40,8 @@ pub trait Disk {
     fn trash(&self, info: &FileInfo, operation: &str) -> Result<Option<PathBuf>, TrashError>;
     /// Moves a file out of Trash. Never replaces another file.
     fn put_back(&self, from: &Path, to: &Path) -> std::io::Result<()>;
+    /// Whether `file` is directly inside a watched folder.
+    fn watches(&self, file: &Path) -> bool;
 }
 
 pub struct Question<'a> {
@@ -67,8 +71,6 @@ pub struct Engine<'a, C, D, A> {
     pub clock: &'a C,
     pub disk: &'a D,
     pub ask: &'a A,
-    /// Files that were already there are never touched.
-    pub installed_at: DateTime<Utc>,
     /// When off, new files wait in the window instead.
     pub ask_new: bool,
     /// Asks once more before a deadline. Off unless the user wants it.
@@ -246,7 +248,7 @@ impl<C: Clock, D: Disk, A: Ask> Engine<'_, C, D, A> {
         let new: Vec<&FileInfo> = scan
             .files
             .iter()
-            .filter(|f| f.added_at > self.installed_at && !is_partial(&f.info, scan))
+            .filter(|f| f.is_new && !is_partial(&f.info, scan))
             .map(|f| &f.info)
             .filter(|info| !asked.contains(&info.resource_id))
             .filter(|info| {

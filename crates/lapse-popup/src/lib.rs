@@ -1,9 +1,14 @@
-//! A small native popup that asks one question, on macOS and Windows. Empty elsewhere.
+//! A small native popup that asks one question, and the system's folder picker, on macOS and
+//! Windows. Empty elsewhere.
 #![cfg(any(target_os = "macos", windows))]
 
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg_attr(target_os = "macos", path = "folders_macos.rs")]
+#[cfg_attr(windows, path = "folders_windows.rs")]
+mod folders;
+pub use folders::*;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

@@ -11,7 +11,6 @@ struct Fixture {
     store: Store,
     clock: FakeClock,
     disk: FakeDisk,
-    installed_at: DateTime<Utc>,
 }
 
 impl Fixture {
@@ -24,7 +23,6 @@ impl Fixture {
             _dir: dir,
             clock: FakeClock::new(now),
             disk: FakeDisk::default(),
-            installed_at: now,
         };
         for (id, name, added) in [(1, "old.pdf", -9), (2, "new.png", 9)] {
             f.disk.files.borrow_mut().push(Found {
@@ -37,6 +35,7 @@ impl Fixture {
                     modified_at_ns: 1,
                 },
                 added_at: now + TimeDelta::minutes(added),
+                is_new: added > 0,
             });
         }
         f.clock.advance(TimeDelta::hours(1));
@@ -48,7 +47,6 @@ impl Fixture {
             store: &mut self.store,
             clock: &self.clock,
             disk: &self.disk,
-            installed_at: self.installed_at,
         }
     }
 
@@ -245,4 +243,17 @@ fn a_refused_removal_does_not_hide_an_edit() {
     assert_eq!(f.act(Action::Trash, "new.png"), Outcome::default());
     let file = f.store.files().unwrap().remove(0);
     assert_eq!(f.disk.check(&file.info), FileCheck::Changed);
+}
+
+#[test]
+fn files_in_a_folder_that_is_no_longer_watched_are_not_called_missing() {
+    let mut f = Fixture::new();
+    f.act(Action::Protect, "new.png");
+    let files = f.disk.files.take();
+    f.disk.unwatched.set(true);
+    assert_eq!(f.view("new.png"), View::Unwatched);
+    // Watched again: the choice still counts.
+    f.disk.files.replace(files);
+    f.disk.unwatched.set(false);
+    assert_eq!(f.view("new.png"), View::Protected);
 }

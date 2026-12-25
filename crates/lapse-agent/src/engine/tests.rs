@@ -11,6 +11,7 @@ pub(crate) struct FakeDisk {
     pub trashed: RefCell<Vec<Found>>,
     /// macOS may refuse to let an app take files out of Trash.
     pub trash_is_open: Cell<bool>,
+    pub unwatched: Cell<bool>,
 }
 
 impl Disk for FakeDisk {
@@ -58,6 +59,10 @@ impl Disk for FakeDisk {
         self.files.borrow_mut().push(found);
         Ok(())
     }
+
+    fn watches(&self, _: &Path) -> bool {
+        !self.unwatched.get()
+    }
 }
 
 /// Answers questions from a list of labels. An unexpected question fails the test.
@@ -95,7 +100,6 @@ struct Fixture {
     clock: FakeClock,
     disk: FakeDisk,
     script: Script,
-    installed_at: DateTime<Utc>,
     ask_new: bool,
     remind: bool,
 }
@@ -110,7 +114,6 @@ impl Fixture {
             clock: FakeClock::new(now),
             disk: FakeDisk::default(),
             script: Script::default(),
-            installed_at: now,
             ask_new: true,
             remind: true,
         }
@@ -127,7 +130,11 @@ impl Fixture {
             modified_at_ns: 1,
         };
         let added_at = self.clock.now();
-        self.disk.files.borrow_mut().push(Found { info, added_at });
+        self.disk.files.borrow_mut().push(Found {
+            info,
+            added_at,
+            is_new: true,
+        });
     }
 
     /// One start of Lapse. Every scripted answer must be used.
@@ -139,7 +146,6 @@ impl Fixture {
             clock: &self.clock,
             disk: &self.disk,
             ask: &self.script,
-            installed_at: self.installed_at,
             ask_new: self.ask_new,
             remind: self.remind,
             demo: false,
@@ -188,7 +194,6 @@ fn window_change_during_a_question_wins() {
         clock: &f.clock,
         disk: &f.disk,
         ask: &Meanwhile(&f._dir.path().join("lapse.db"), &f.clock),
-        installed_at: f.installed_at,
         ask_new: true,
         remind: true,
         demo: false,
@@ -281,7 +286,6 @@ fn ignored_reminder_does_not_stop_the_deadline() {
         clock: &f.clock,
         disk: &f.disk,
         ask: &Ignored(&f.clock, closes),
-        installed_at: f.installed_at,
         ask_new: true,
         remind: true,
         demo: false,
@@ -306,7 +310,7 @@ fn with_reminders_on_a_missed_reminder_asks_first() {
 fn files_from_before_install_are_never_asked_about() {
     let mut f = Fixture::new();
     f.download(1, "old.png");
-    f.installed_at = f.clock.now();
+    f.disk.files.borrow_mut()[0].is_new = false;
     assert_eq!(f.run(&[]), None);
     assert!(f.states().is_empty());
 }
@@ -556,7 +560,6 @@ fn nothing_random_removes_a_file_without_a_reason() {
                         store: &mut f.store,
                         clock: &f.clock,
                         disk: &f.disk,
-                        installed_at: f.installed_at,
                     };
                     if roll(4) == 0 {
                         desk.undo(&undo).unwrap();
@@ -621,7 +624,6 @@ fn nothing_random_removes_a_file_without_a_reason() {
                         clock: &f.clock,
                         disk: &f.disk,
                         ask: &Whim(&roll, &approved, &f.disk),
-                        installed_at: f.installed_at,
                         ask_new: roll(4) > 0,
                         remind: f.remind,
                         demo: false,

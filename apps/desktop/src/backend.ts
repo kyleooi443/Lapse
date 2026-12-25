@@ -1,7 +1,7 @@
 // Where the window gets its data: the Rust side in the app, samples in a browser.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
-  type Action, canUndo, type Data, reducer, sampleState, said, type State, type Toast, toastId,
+  type Action, canUndo, type Data, reducer, said, saidAdded, saidRemoved, sampleState, type State, type Toast, toastId,
 } from "./store";
 
 export type Invoke = <T>(command: string, args?: object) => Promise<T>;
@@ -48,6 +48,15 @@ export async function perform(invoke: Invoke, state: State, action: Action): Pro
     case "watch":
       await invoke("set_watching", { on: action.on });
       return say(said(action, 0));
+    case "addFolders": {
+      const names = await invoke<string[]>("add_folders");
+      return names.length > 0 ? say(saidAdded(names, state)) : undefined;
+    }
+    case "removeFolder": {
+      const { id } = action;
+      await invoke("remove_folder", { id });
+      return say(saidRemoved(state.folders.find((f) => f.id === id)?.name ?? "that folder"));
+    }
     case "askNew":
       await invoke("set_ask_new", { on: action.on });
       return;
@@ -60,7 +69,8 @@ export async function perform(invoke: Invoke, state: State, action: Action): Pro
         action: type, ids, until: type === "keep" ? action.until : null,
       });
       if (lockedInTrash) {
-        return say(`macOS lets only Finder take files out of Trash. Finder shows the file now: drag it back to ${state.folder}.`);
+        const folder = state.files.find((f) => ids.includes(f.id))?.folder;
+        return say(`macOS lets only Finder take files out of Trash. Finder shows the file now: drag it back to ${folder}.`);
       }
       if (changed.length === 0) return say("Nothing changed. The file is different from when this list was made.");
       const { toast: _, ...before } = state;

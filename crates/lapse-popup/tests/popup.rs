@@ -21,8 +21,10 @@ mod macos {
     use objc2::rc::Retained;
     use objc2_app_kit::*;
     use objc2_foundation::*;
+    use std::cell::RefCell;
     use std::path::Path;
     use std::ptr::NonNull;
+    use std::rc::Rc;
     use std::time::{Duration, Instant};
 
     const CHOICES: [&str; 5] = ["1 day", "7 days", "30 days", "Never expire", "Not now"];
@@ -112,7 +114,7 @@ mod macos {
     }
 
     pub fn main() {
-        let checks: [(&str, fn()); 7] = [
+        let checks: [(&str, fn()); 8] = [
             // First, because only the first popup of a process could take focus.
             ("leaves_focus_alone", leaves_focus_alone),
             (
@@ -130,12 +132,62 @@ mod macos {
                 return_and_space_press_the_focused_choice,
             ),
             ("long_text_fits_on_screen", long_text_fits_on_screen),
+            (
+                "cancelling_the_folder_picker_picks_nothing",
+                cancelling_the_folder_picker_picks_nothing,
+            ),
         ];
         for (name, check) in checks {
             check();
             assert!(visible_windows().is_empty(), "{name} left a window open");
             println!("{name} ... ok");
         }
+    }
+
+    /// The sheet hangs on a window that is off-screen, and stays invisible. macOS lets only a
+    /// person press its other button.
+    fn cancelling_the_folder_picker_picks_nothing() {
+        let mtm = MainThreadMarker::new().unwrap();
+        // SAFETY: Rust owns the window, so closing must not free it.
+        let window = unsafe {
+            let window = NSWindow::new(mtm);
+            window.setReleasedWhenClosed(false);
+            window
+        };
+        window.setAlphaValue(0.0);
+        window.setFrameOrigin(NSPoint::new(-20_000.0, -20_000.0));
+        window.orderFrontRegardless();
+        let picked = Rc::new(RefCell::new(None));
+        let result = picked.clone();
+        // SAFETY: the window lives until the end of this check.
+        unsafe {
+            lapse_popup::choose_folders(
+                Retained::as_ptr(&window).cast_mut().cast(),
+                move |paths| {
+                    drop(result.replace(Some(paths)));
+                },
+            );
+        }
+        let give_up = Instant::now() + Duration::from_secs(10);
+        let mut pressed = false;
+        while picked.borrow().is_none() {
+            assert!(Instant::now() < give_up, "the picker did not answer");
+            if let Some(panel) = window.attachedSheet()
+                && !pressed
+            {
+                panel.setAlphaValue(0.0);
+                let panel = panel.downcast::<NSOpenPanel>().unwrap();
+                assert!(panel.canChooseDirectories() && !panel.canChooseFiles());
+                assert!(panel.allowsMultipleSelection());
+                // SAFETY: it accepts any sender.
+                unsafe { panel.cancel(None) };
+                pressed = true;
+            }
+            let soon = NSDate::dateWithTimeIntervalSinceNow(0.02);
+            NSRunLoop::currentRunLoop().runUntilDate(&soon);
+        }
+        window.close();
+        assert_eq!(picked.take(), Some(vec![]));
     }
 
     fn each_choice_returns_its_index() {
@@ -401,6 +453,25 @@ mod windows_tests {
         });
     }
 
+    fn closing_the_folder_picker_picks_nothing() {
+        let picker = std::thread::spawn(|| lapse_popup::choose_folders(None));
+        let give_up = Instant::now() + Duration::from_secs(15);
+        let title = HSTRING::from("Choose folders for Lapse to watch");
+        while !picker.is_finished() {
+            assert!(Instant::now() < give_up, "the picker did not close");
+            // SAFETY: the title is NUL-terminated, and it posts a plain message.
+            unsafe {
+                if let Ok(window) = FindWindowW(None, &title)
+                    && IsWindowVisible(window).as_bool()
+                {
+                    let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert!(picker.join().unwrap().unwrap().is_empty());
+    }
+
     pub fn main() {
         macro_rules! run {
             ($($test:ident),*) => { [$((stringify!($test), std::panic::catch_unwind($test).is_ok())),*] };
@@ -412,7 +483,8 @@ mod windows_tests {
             return_presses_the_focused_choice,
             closes_after_the_timeout,
             leaves_focus_alone,
-            long_text_stays_inside_the_popup
+            long_text_stays_inside_the_popup,
+            closing_the_folder_picker_picks_nothing
         );
         for (name, passed) in results {
             println!("{name} ... {}", if passed { "ok" } else { "FAILED" });

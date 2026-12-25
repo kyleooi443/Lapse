@@ -28,6 +28,8 @@ function status(file: LapseFile, now: number, { paused, watching }: Data): [head
       return [`In ${TRASH}`, `You can restore it until ${TRASH} is emptied.`];
     case "missing":
       return ["Not in the folder any more", "Something other than Lapse moved or deleted it."];
+    case "unwatched":
+      return ["Not watched any more", `Lapse leaves ${file.folder} alone. You can add the folder again in Settings.`];
   }
 }
 

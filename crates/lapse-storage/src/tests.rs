@@ -354,7 +354,8 @@ fn pause_survives_reopen() {
 fn failed_migration_leaves_the_old_version() {
     let mut conn = Connection::open_in_memory().unwrap();
     migrate(&mut conn, MIGRATIONS).unwrap();
-    let broken = [MIGRATIONS[0], "CREATE TABLE extra (a); SELECT nonsense;"];
+    let mut broken = MIGRATIONS.to_vec();
+    broken.push("CREATE TABLE extra (a); SELECT nonsense;");
     assert!(migrate(&mut conn, &broken).is_err());
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -366,7 +367,7 @@ fn failed_migration_leaves_the_old_version() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!((version, extra), (1, 0));
+    assert_eq!((version, extra), (MIGRATIONS.len() as i64, 0));
 }
 
 #[test]
@@ -728,4 +729,59 @@ fn reconcile_leaves_healthy_files_alone_and_can_repeat() {
             .unwrap()
             .is_empty()
     );
+}
+
+fn folder(path: &str, id: &str) -> Folder {
+    Folder {
+        path: path.into(),
+        volume: "v".into(),
+        object_id: id.into(),
+        since: "2026-12-24T10:00:00Z".parse().unwrap(),
+    }
+}
+
+#[test]
+fn the_single_folder_of_an_older_version_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lapse.db");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    migrate(&mut conn, &MIGRATIONS[..1]).unwrap();
+    for (key, value) in [
+        ("folder.path", "/me/Downloads"),
+        ("folder.volume", "v"),
+        ("folder.id", "1 2 3"),
+        ("installed_at", "2026-12-24T10:00:00.023682100+00:00"),
+        ("paused", "true"),
+    ] {
+        conn.execute("INSERT INTO settings VALUES (?1, ?2)", [key, value])
+            .unwrap();
+    }
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.folders().unwrap(), [folder("/me/Downloads", "1 2 3")]);
+    assert!(store.paused().unwrap());
+    assert_eq!(store.setting("folder.path").unwrap(), None);
+}
+
+#[test]
+fn a_folder_that_is_no_longer_watched_loses_its_schedules() {
+    let mut f = Fixture::new();
+    let id = f.scheduled(1);
+    let other = f.scheduled(2);
+    let info = FileInfo {
+        path: "/elsewhere/b.txt".into(),
+        ..info(2)
+    };
+    f.store().update_info(&other, &info).unwrap();
+    let here = f.store().file(&id).unwrap().info.path;
+    let both = [
+        folder(here.parent().unwrap().to_str().unwrap(), "1"),
+        folder("/elsewhere", "2"),
+    ];
+    let clock = FakeClock::new("2026-12-24T10:00:00Z".parse().unwrap());
+    f.store().set_folders(&both, &clock).unwrap();
+    f.store().set_folders(&both[..1], &clock).unwrap();
+    assert_eq!(f.store().folders().unwrap(), &both[..1]);
+    assert_eq!(f.state(&id), State::Scheduled);
+    assert_eq!(f.state(&other), State::Cancelled);
 }

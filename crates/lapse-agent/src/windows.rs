@@ -66,8 +66,8 @@ impl Jobs {
         .is_ok()
     }
 
-    /// Starts Lapse at sign-in, and right now. It finds the folder in its own data.
-    pub fn install(&self, program: &[&str], _folder: &Path) -> io::Result<()> {
+    /// Starts Lapse at sign-in, and right now. It finds the folders in its own data.
+    pub fn install(&self, program: &[&str], _folders: &[&Path]) -> io::Result<()> {
         let [path, args @ ..] = program else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
@@ -151,10 +151,14 @@ impl Signals {
         })
     }
 
-    /// Waits for a signal, a change in the folder, or the end of `time`. Uses no processor time.
-    pub fn wait(&self, folder: Option<&Changes>, time: Option<Duration>) -> Woken {
+    /// Waits for a signal, a change in a folder, or the end of `time`. Uses no processor time.
+    pub fn wait<'a>(
+        &self,
+        folders: impl IntoIterator<Item = &'a Changes>,
+        time: Option<Duration>,
+    ) -> Woken {
         let mut handles = vec![self.stop, self.wake];
-        handles.extend(folder.map(|changes| changes.0));
+        handles.extend(folders.into_iter().map(|changes| changes.0));
         let time = time.map_or(INFINITE, |time| {
             // Rounded up. Windows can still wake up to one clock tick early, so callers check the time.
             u32::try_from(time.as_millis() + 1).unwrap_or(INFINITE - 1)
@@ -223,13 +227,13 @@ mod tests {
         let signals = Signals::new(&jobs).unwrap();
         let start = Instant::now();
         let time = Duration::from_millis(80);
-        assert_eq!(signals.wait(None, Some(time)), Woken::Look);
+        assert_eq!(signals.wait([], Some(time)), Woken::Look);
         // Windows counts waits in clock ticks of up to 15.6 ms, so one can end that much early.
         assert!(start.elapsed() >= time - Duration::from_millis(16));
         jobs.wake_at(None).unwrap();
-        assert_eq!(signals.wait(None, None), Woken::Look);
+        assert_eq!(signals.wait([], None), Woken::Look);
         jobs.signal("stop");
-        assert_eq!(signals.wait(None, None), Woken::Stop);
+        assert_eq!(signals.wait([], None), Woken::Stop);
     }
 
     #[test]
@@ -241,9 +245,34 @@ mod tests {
             std::fs::write(temp.path().join(name), "x").unwrap();
             let start = Instant::now();
             let long = Duration::from_secs(20);
-            assert_eq!(signals.wait(Some(&changes), Some(long)), Woken::Look);
+            assert_eq!(signals.wait([&changes], Some(long)), Woken::Look);
             assert!(start.elapsed() < long);
             changes.listen().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_change_in_any_folder_ends_the_wait() {
+        let temps = [(); 3].map(|()| tempfile::tempdir().unwrap());
+        let signals = Signals::new(&jobs("dev.lapse.test.folders")).unwrap();
+        let changes: Vec<_> = temps
+            .iter()
+            .map(|temp| Changes::new(temp.path()).unwrap())
+            .collect();
+        for (temp, change) in temps.iter().zip(&changes) {
+            std::fs::write(temp.path().join("a"), "x").unwrap();
+            let start = Instant::now();
+            let long = Duration::from_secs(20);
+            assert_eq!(signals.wait(&changes, Some(long)), Woken::Look);
+            assert!(start.elapsed() < long);
+            // Creating and writing a file can report more than one change.
+            std::thread::sleep(Duration::from_millis(100));
+            change.listen().unwrap();
+            while signals.wait([change], Some(Duration::from_millis(100))) == Woken::Look
+                && start.elapsed() < Duration::from_secs(1)
+            {
+                change.listen().unwrap();
+            }
         }
     }
 }

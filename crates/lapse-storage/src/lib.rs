@@ -5,7 +5,7 @@ mod removal;
 mod store;
 
 pub use removal::{FileCheck, Trash, TrashError};
-pub use store::{Error, FileEvent, FileInfo, HistoryEntry, Store, StoredFile};
+pub use store::{Error, FileEvent, FileInfo, Folder, HistoryEntry, Store, StoredFile};
 
 #[cfg(test)]
 mod tests;

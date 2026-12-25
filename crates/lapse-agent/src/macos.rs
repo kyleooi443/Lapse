@@ -58,11 +58,16 @@ impl Jobs {
         self.data.join("wake")
     }
 
-    /// Starts Lapse whenever `folder` changes, at login, and right now.
-    pub fn install(&self, program: &[&str], folder: &Path) -> io::Result<()> {
+    /// Starts Lapse whenever one of `folders` changes, at login, and right now.
+    pub fn install(&self, program: &[&str], folders: &[&Path]) -> io::Result<()> {
         fs::create_dir_all(&self.agents)?;
         fs::write(self.wake_file(), "")?;
         let log = self.data.join("lapse.log");
+        let wake = self.wake_file();
+        let mut watched = vec![text(&wake)?];
+        for folder in folders {
+            watched.push(text(folder)?);
+        }
         let body = format!(
             "<key>ProgramArguments</key>{}\
              <key>WatchPaths</key>{}\
@@ -71,7 +76,7 @@ impl Jobs {
              <key>ProcessType</key><string>Interactive</string>\
              <key>StandardErrorPath</key><string>{}</string>",
             array(program),
-            array(&[text(folder)?, text(&self.wake_file())?]),
+            array(&watched),
             escape(text(&log)?),
         );
         self.load(&self.label, &body)

@@ -10,7 +10,7 @@ import { Results } from "./screens/Results";
 import { matches, Scheduled } from "./screens/Scheduled";
 import { SettingsScreen } from "./screens/Settings";
 import { Unscheduled } from "./screens/Unscheduled";
-import { type FileState, isWindows, type Lapse, LapseContext, type LapseFile } from "./store";
+import { type FileState, isAway, isWindows, type Lapse, LapseContext, type LapseFile } from "./store";
 import { Empty, FileMenu, IconButton, type ListProps } from "./ui";
 
 export interface ScreenProps {
@@ -35,7 +35,7 @@ const PLACES: {
   { id: "scheduled", name: "Scheduled", Screen: Scheduled, holds: ["scheduled"], counted: true },
   { id: "protected", name: "Never expire", Screen: Protected, holds: ["protected"] },
   { id: "unscheduled", name: "Not scheduled", Screen: Unscheduled, holds: ["untracked"] },
-  { id: "history", name: "History", Screen: History, holds: [...ALL, "missing"] },
+  { id: "history", name: "History", Screen: History, holds: [...ALL, "missing", "unwatched"] },
   { id: "settings", name: "Settings", Screen: SettingsScreen, holds: [] },
 ];
 
@@ -93,8 +93,8 @@ function Main({ state, dispatch }: Omit<Lapse, "now">) {
       if (how === "only") select([id]);
       else select(ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]);
     },
-    // Nothing can be done to a file that is gone, so it has no menu.
-    onMenu: (file, x, y) => file.state !== "missing" && setMenu({ files: selected.includes(file) ? selected : [file], x, y }),
+    // Nothing can be done to a file that is gone or no longer watched, so it has no menu.
+    onMenu: (file, x, y) => !isAway(file) && setMenu({ files: selected.includes(file) ? selected : [file], x, y }),
   };
   const closeDetails = () => {
     document.querySelector<HTMLElement>(".row[data-selected] [data-row]")?.focus();

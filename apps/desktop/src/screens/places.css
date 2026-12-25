@@ -10,6 +10,9 @@
 .settings-row > div { flex: 1; min-width: 0; }
 .settings-row p { color: var(--muted); font-size: var(--small); }
 .settings-row .btn { flex: none; }
+.folder-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-actions { flex-wrap: wrap; gap: 8px; }
+.folder-actions p { flex: 1 1 100%; }
 
 input[role="switch"] {
   appearance: none; flex: none; width: 36px; height: 20px; margin: 0; padding: 2px; border-radius: 10px;

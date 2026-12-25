@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Action, can, DAY, type FileState, reducer, sampleState, type State } from "./store";
+import { type Action, can, DAY, type FileState, folderNames, reducer, sampleState, type State } from "./store";
 
 const now = Date.UTC(2026, 11, 24, 10);
 const start = sampleState(now);
@@ -100,4 +100,13 @@ test("an action is offered only when it applies to every selected file", () => {
   expect(can("trash", [review])).toBe(true);
   expect(can("trash", [fresh, review])).toBe(false);
   expect(can("keep", [])).toBe(false);
+});
+
+test("the watched folders read well in a sentence", () => {
+  const named = (...names: string[]) =>
+    folderNames({ ...start, folders: names.map((name) => ({ id: name, name, place: name })) });
+  expect(named()).toBe("Downloads");
+  expect(named("Desktop")).toBe("Desktop");
+  expect(named("Downloads", "Desktop")).toBe("Downloads and Desktop");
+  expect(named("a", "b", "c")).toBe("your watched folders");
 });

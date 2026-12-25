@@ -1,7 +1,8 @@
 import { type MouseEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FileIcon, Icon, type IconName } from "./icons";
 import {
-  can, DAY, type FileAction, formatBytes, formatDate, formatDateTime, type LapseFile, timeLeft, TRASH, useLapse,
+  can, DAY, type FileAction, folderNames, formatBytes, formatDate, formatDateTime, isAway, type LapseFile, timeLeft,
+  TRASH, useLapse,
 } from "./store";
 
 const SPANS = [
@@ -175,6 +176,7 @@ function RowEnd({ file }: { file: LapseFile }) {
     case "untracked":
       return <span className="row-sub">Added {formatDate(file.addedAt)}</span>;
     case "missing":
+    case "unwatched":
       return null;
   }
 }
@@ -219,7 +221,7 @@ export function FileRow({ file, list, checkable, sub, end }: {
         </span>
       </button>
       <div className="row-end">{end ?? <RowEnd file={file} />}</div>
-      {file.state !== "missing" && (
+      {!isAway(file) && (
         <IconButton icon="more" label={`More actions for ${file.name}`} tip="More actions" onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           e.currentTarget.focus();
@@ -304,11 +306,11 @@ export function StatusNotice() {
       <p>
         {state.watching
           ? `Automatic expiration is paused. No file moves to ${TRASH} until you resume.`
-          : `Lapse is off. It does not notice new downloads, and no file moves to ${TRASH}.`}
+          : `Lapse is off. It does not notice new files, and no file moves to ${TRASH}.`}
       </p>
       <button type="button" className="btn" onClick={() =>
         dispatch(state.watching ? { type: "pause", on: false } : { type: "watch", on: true })}>
-        {state.watching ? "Resume" : `Watch ${state.folder ?? "Downloads"}`}
+        {state.watching ? "Resume" : state.folders.length > 1 ? "Start watching" : `Watch ${folderNames(state)}`}
       </button>
     </div>
   );

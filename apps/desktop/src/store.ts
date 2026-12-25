@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 
 export const DAY = 86_400_000;
 
-export type FileState = "new" | "review" | "scheduled" | "protected" | "untracked" | "trashed" | "missing";
+export type FileState = "new" | "review" | "scheduled" | "protected" | "untracked" | "trashed" | "missing" | "unwatched";
 
 export interface LapseFile {
   id: string;
@@ -42,13 +42,21 @@ export interface HistoryEntry {
   expiresAt?: number;
 }
 
+export interface WatchedFolder {
+  id: string;
+  name: string;
+  /** Where it is, such as `~/Desktop`. */
+  place: string;
+  /** Why Lapse cannot look inside, as a sentence. */
+  problem?: string;
+}
+
 /** Mirrors `Window` in `app.rs`. */
 export interface Data {
   files: LapseFile[];
   /** Newest first. */
   history: HistoryEntry[];
-  /** The name of the watched folder. Null before Lapse was ever turned on. */
-  folder: string | null;
+  folders: WatchedFolder[];
   /** Whether the system starts Lapse for new files and deadlines. */
   watching: boolean;
   paused: boolean;
@@ -89,6 +97,8 @@ export type Action =
   | { type: "keep"; ids: string[]; until: number; now: number }
   | { type: Exclude<FileAction, "keep">; ids: string[]; now: number }
   | { type: "pause" | "watch" | "askNew" | "remind"; on: boolean }
+  | { type: "addFolders" }
+  | { type: "removeFolder"; id: string }
   | { type: "undo" }
   | { type: "clearToast"; id: number };
 
@@ -102,8 +112,22 @@ export const TRASH = isWindows ? "Recycle Bin" : "Trash";
 let nextId = 1000;
 export const toastId = () => nextId++;
 
+const list = (names: string[]) => new Intl.ListFormat("en").format(names);
+
+/** The watched folders in a sentence. */
+export const folderNames = ({ folders }: Data) =>
+  folders.length > 2 ? "your watched folders" : list(folders.map((f) => f.name)) || "Downloads";
+
+/** What the user reads after `names` were added. */
+export const saidAdded = (names: string[], { watching }: Data) =>
+  watching ? `Lapse asks about files that arrive in ${list(names)} from now on.`
+    : `Added ${list(names)}. Lapse is still off.`;
+
+export const saidRemoved = (name: string) =>
+  `Lapse does not watch ${name} any more. Its files stay where they are, and their schedules are cancelled.`;
+
 /** What the user reads after an action on `n` files. */
-export function said(action: Exclude<Action, { type: "undo" | "clearToast" }>, n: number): string {
+export function said(action: Exclude<Action, { type: "undo" | "clearToast" | "addFolders" | "removeFolder" }>, n: number): string {
   const stay = n === 1 ? "The file stays where it is." : "The files stay where they are.";
   switch (action.type) {
     case "keep":
@@ -160,6 +184,17 @@ export function reducer(state: State, action: Action): State {
       return { ...state, askNew: action.on };
     case "remind":
       return { ...state, remind: action.on };
+    case "addFolders": {
+      if (state.folders.some((f) => f.name === "Desktop")) return state;
+      const desktop = { id: `d${nextId++}`, name: "Desktop", place: isWindows ? "C:\\Users\\me\\Desktop" : "~/Desktop" };
+      return { ...state, folders: [...state.folders, desktop], toast: { id: toastId(), text: saidAdded(["Desktop"], state) } };
+    }
+    case "removeFolder": {
+      const gone = state.folders.find((f) => f.id === action.id);
+      if (!gone || state.folders.length === 1) return state;
+      const folders = state.folders.filter((f) => f !== gone);
+      return { ...state, folders, toast: { id: toastId(), text: saidRemoved(gone.name) } };
+    }
     case "undo":
       return state.toast?.undo?.before ?? state;
     case "clearToast":
@@ -184,6 +219,9 @@ export function reducer(state: State, action: Action): State {
     }
   }
 }
+
+/** Files that Lapse cannot see now. */
+export const isAway = (f: LapseFile) => f.state === "missing" || f.state === "unwatched";
 
 /** The number shown beside "To decide". */
 export const needsDecision = (f: LapseFile) => f.state === "new" || f.state === "review";
@@ -269,7 +307,7 @@ export function sampleState(now: number): State {
       { id: "h8", fileId: "f19", name: "draft-notes.txt", type: "missing", at: now - 4 * DAY },
       { id: "h7", fileId: "f14", name: "passport-photo.jpg", type: "protected", at: now - 62 * DAY },
     ],
-    folder: "Downloads",
+    folders: [{ id: "d1", name: "Downloads", place: isWindows ? "C:\\Users\\me\\Downloads" : "~/Downloads" }],
     watching: true,
     paused: false,
     askNew: true,

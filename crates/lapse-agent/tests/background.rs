@@ -68,7 +68,7 @@ fn lapse_works_in_the_background_and_after_a_move() {
     let old = place("old");
 
     let app = App::locate(Some(&home)).unwrap();
-    app.turn_on(&old, &downloads, None).unwrap();
+    app.turn_on(&old, None, None).unwrap();
     let _off = Off(&app);
     assert!(app.window(&old).unwrap().watching);
     std::thread::sleep(Duration::from_secs(3));
@@ -79,6 +79,35 @@ fn lapse_works_in_the_background_and_after_a_move() {
     let asked = fs::read_to_string(home.join("asked")).unwrap();
     assert!(!asked.contains("before.txt"), "{asked}");
 
+    // A second folder, added while Lapse is on.
+    // Windows allows only the home folder on its own drive, and the project may be elsewhere.
+    #[cfg(windows)]
+    let own = tempfile::tempdir_in(std::env::home_dir().unwrap()).unwrap();
+    #[cfg(windows)]
+    let desktop = own.path().canonicalize().unwrap().join("Desktop");
+    #[cfg(not(windows))]
+    let desktop = temp.path().join("Desktop");
+    fs::create_dir(&desktop).unwrap();
+    fs::write(desktop.join("older.txt"), "old").unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    app.add_folders(std::slice::from_ref(&desktop)).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    for (folder, name) in [(&desktop, "three.txt"), (&downloads, "four.txt")] {
+        fs::write(folder.join(name), "3").unwrap();
+        wait_until(&app, &old, "both folders are watched", |files| {
+            has(files, name, View::Scheduled)
+        });
+    }
+    let folders = app.window(&old).unwrap().folders;
+    let id = &folders.iter().find(|f| f.name == "Desktop").unwrap().id;
+    app.remove_folder(id).unwrap();
+    wait_until(&app, &old, "a removed folder is left alone", |files| {
+        has(files, "three.txt", View::Unwatched) && has(files, "four.txt", View::Scheduled)
+    });
+    let asked = fs::read_to_string(home.join("asked")).unwrap();
+    assert!(!asked.contains("older.txt"), "{asked}");
+    assert!(desktop.join("three.txt").exists());
+
     // The app moves. The next look at the window repairs it.
     let new = place("new");
     if cfg!(windows) {
@@ -87,7 +116,12 @@ fn lapse_works_in_the_background_and_after_a_move() {
         std::thread::sleep(Duration::from_secs(3));
     }
     fs::remove_dir_all(old.parent().unwrap()).unwrap();
-    assert!(app.window(&new).unwrap().watching);
+    // Not while Lapse is busy: then the next look does it.
+    let give_up = Instant::now() + Duration::from_secs(10);
+    while !app.window(&new).unwrap().watching {
+        assert!(Instant::now() < give_up, "the move was not repaired");
+        std::thread::sleep(Duration::from_millis(200));
+    }
     std::thread::sleep(Duration::from_secs(3));
     fs::write(downloads.join("two.txt"), "2").unwrap();
     wait_until(&app, &new, "it still works after the move", |files| {

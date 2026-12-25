@@ -8,6 +8,8 @@ version=$(plutil -extract version raw apps/desktop/src-tauri/tauri.conf.json)
 npm --prefix apps/desktop run build
 cargo build --release --locked -p lapse-agent -p lapse-window
 
+why="Lapse looks for new files here so it can ask how long to keep them."
+
 # bundle <app> <name> <program> <identifier> <extra Info.plist keys>
 bundle() {
   mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
@@ -25,7 +27,9 @@ bundle() {
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSDownloadsFolderUsageDescription</key><string>Lapse looks for new files here so it can ask how long to keep them.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>$why</string>
+  <key>NSDesktopFolderUsageDescription</key><string>$why</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>$why</string>
   $5
 </dict></plist>
 PLIST
