@@ -9,10 +9,12 @@ use lapse_core::clock::{Clock, SystemClock};
 use lapse_platform::{ApprovedDir, real_path};
 use lapse_storage::Store;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -141,7 +143,6 @@ impl App {
     #[cfg(windows)]
     pub fn run(&self) -> Result<()> {
         use crate::system::{Changes, Signals, Woken};
-        use std::time::Duration;
         // A second one waits here until the first has stopped.
         let _only_one = self.lock("watch")?;
         let signals = Signals::new(&self.jobs)?;
@@ -195,6 +196,19 @@ impl App {
     }
 
     fn look(&self) -> Result<()> {
+        let mut asked = HashSet::new();
+        // Not locked while it waits for a download to finish, so the window keeps working.
+        while self.look_once(&mut asked)? {
+            std::thread::sleep(Duration::from_secs(1));
+            if !self.jobs.is_on() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns whether to look again soon.
+    fn look_once(&self, asked: &mut HashSet<Vec<u8>>) -> Result<bool> {
         let _only_one = self.lock("run")?;
         let mut store = self.store()?;
         let (disk, installed_at) = self.disk(&store)?.ok_or("not installed")?;
@@ -202,9 +216,9 @@ impl App {
         #[cfg(debug_assertions)]
         if self.jobs.data.join("answers").exists() {
             let ask = &crate::disk::Scripted(self.jobs.data.clone());
-            return run_engine(&mut store, &disk, ask, installed_at);
+            return run_engine(&mut store, &disk, ask, installed_at, asked);
         }
-        run_engine(&mut store, &disk, &Popup, installed_at)
+        run_engine(&mut store, &disk, &Popup, installed_at, asked)
     }
 
     /// `program` is the background part that belongs to this window.
@@ -347,7 +361,8 @@ fn run_engine(
     disk: &SystemDisk,
     ask: &impl Ask,
     installed_at: DateTime<Utc>,
-) -> Result<()> {
+    asked: &mut HashSet<Vec<u8>>,
+) -> Result<bool> {
     let clock = &SystemClock;
     let ask_new = ask_new(store)?;
     let remind = is_true(store.setting("remind")?);
@@ -362,8 +377,7 @@ fn run_engine(
         remind,
         demo,
     };
-    engine.run()?;
-    Ok(())
+    Ok(engine.run(asked)?)
 }
 
 fn desk<'a>(
@@ -451,5 +465,55 @@ mod tests {
             assert!(!is_allowed(Path::new(folder), home), "{folder}");
         }
         assert!(!is_allowed(Path::new("/Users/meow/Downloads"), home));
+    }
+
+    /// Lapse on a temporary folder, with no background jobs. The `answers` file keeps popups away.
+    fn quiet(temp: &Path) -> (App, PathBuf) {
+        let app = App::locate(Some(temp)).unwrap();
+        fs::write(app.jobs.data.join("answers"), "").unwrap();
+        fs::create_dir(app.downloads()).unwrap();
+        let folder = ApprovedDir::approve(&app.downloads()).unwrap();
+        let mut store = app.store().unwrap();
+        save_folder(&mut store, &folder).unwrap();
+        store
+            .set_setting("installed_at", &Utc::now().to_rfc3339())
+            .unwrap();
+        (app, folder.path)
+    }
+
+    #[test]
+    fn a_file_that_never_stops_changing_does_not_lock_the_window_out() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+        let temp = tempfile::tempdir().unwrap();
+        let (app, folder) = quiet(temp.path());
+        // Counts as turned on, but the system does not know about it.
+        #[cfg(target_os = "macos")]
+        {
+            fs::create_dir(&app.jobs.agents).unwrap();
+            fs::write(app.jobs.agents.join("dev.lapse.test.plist"), "").unwrap();
+        }
+        let done = AtomicBool::new(false);
+        let growing = folder.join("recording.mp4");
+        fs::write(&growing, "x").unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    fs::write(&growing, "x").unwrap();
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            let run = scope.spawn(|| app.look().map_err(|e| e.to_string()));
+            std::thread::sleep(Duration::from_millis(300));
+            let start = Instant::now();
+            let mut free = false;
+            while !free && start.elapsed() < Duration::from_secs(5) {
+                free = app.no_run().is_ok();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done.store(true, Ordering::Relaxed);
+            run.join().unwrap().unwrap();
+            assert!(free, "the window could not move or turn off anything");
+        });
     }
 }

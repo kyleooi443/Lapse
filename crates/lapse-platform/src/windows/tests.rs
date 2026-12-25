@@ -249,3 +249,19 @@ fn places_that_other_programs_manage_cannot_be_approved() {
     // A network path, even to this computer.
     assert!(ApprovedDir::approve(Path::new(r"\\localhost\C$\Windows")).is_err());
 }
+
+#[test]
+fn file_that_a_viewer_holds_is_in_use_but_not_being_written() {
+    let f = fixture();
+    let path = f.file("a.mp4", "x");
+    assert!(!is_in_use(&path));
+    let viewer = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(&path)
+        .unwrap();
+    assert!(is_in_use(&path));
+    assert!(!is_being_written(&path));
+    drop(viewer);
+    assert!(!is_in_use(&path));
+}

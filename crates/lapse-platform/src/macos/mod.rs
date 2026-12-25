@@ -45,6 +45,11 @@ pub fn is_being_written(_: &Path) -> bool {
     false
 }
 
+/// macOS moves a file to Trash even while a program has it open.
+pub fn is_in_use(_: &Path) -> bool {
+    false
+}
+
 /// The user's Downloads folder, if it is not the usual one.
 pub fn downloads() -> Option<PathBuf> {
     None

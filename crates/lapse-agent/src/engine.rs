@@ -3,12 +3,11 @@
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
 use lapse_core::clock::Clock;
-use lapse_core::file::{Event, State};
+use lapse_core::file::{Event, State, TransitionError};
 use lapse_core::time::Lifespan;
 use lapse_storage::{Error, FileCheck, FileInfo, Store, StoredFile, Trash, TrashError};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 pub const TRASH: &str = if cfg!(windows) {
     "Recycle Bin"
@@ -39,7 +38,6 @@ pub trait Disk {
     fn trash(&self, info: &FileInfo, operation: &str) -> Result<Option<PathBuf>, TrashError>;
     /// Moves a file out of Trash. Never replaces another file.
     fn put_back(&self, from: &Path, to: &Path) -> std::io::Result<()>;
-    fn wait(&self, time: Duration);
 }
 
 pub struct Question<'a> {
@@ -80,25 +78,24 @@ pub struct Engine<'a, C, D, A> {
 }
 
 impl<C: Clock, D: Disk, A: Ask> Engine<'_, C, D, A> {
-    /// Returns when Lapse has to run next, if anything is scheduled.
-    pub fn run(&mut self) -> Result<Option<DateTime<Utc>>, Error> {
+    /// Returns whether something is still being written, so run again soon.
+    /// `asked` holds files asked about already, so an unanswered question does not come straight back.
+    pub fn run(&mut self, asked: &mut HashSet<Vec<u8>>) -> Result<bool, Error> {
         self.store.reconcile(self.clock)?;
-        // Asked once per run, so an unanswered question does not come straight back.
-        let mut asked = HashSet::new();
         // The window may change a file while a question about it is open. Then look again.
         let mut conflicts = 0;
         loop {
-            match self.pass(&mut asked) {
-                Ok(false) => return next_run(self.store, self.clock.now(), self.remind),
-                Ok(true) => {}
+            match self.pass(asked) {
+                Ok(Some(busy)) => return Ok(busy),
+                Ok(None) => {}
                 Err(Error::Transition(_)) if conflicts < 10 => conflicts += 1,
                 Err(error) => return Err(error),
             }
         }
     }
 
-    /// Looks at everything once. Returns whether to look again.
-    fn pass(&mut self, asked: &mut HashSet<Vec<u8>>) -> Result<bool, Error> {
+    /// Looks at everything once. Returns whether a file is busy, or `None` to look again at once.
+    fn pass(&mut self, asked: &mut HashSet<Vec<u8>>) -> Result<Option<bool>, Error> {
         let scan = self.disk.scan().map_err(Error::Io)?;
         settle_returned(self.store, self.clock, &scan)?;
         let mut acted = false;
@@ -107,13 +104,10 @@ impl<C: Clock, D: Disk, A: Ask> Engine<'_, C, D, A> {
         }
         if acted {
             // The scan is out of date now: a file just moved to Trash would look new.
-            return Ok(true);
+            return Ok(None);
         }
         let acted = self.ask_new && self.ask_about_new(&scan, asked)?;
-        if scan.busy {
-            self.disk.wait(Duration::from_secs(1));
-        }
-        Ok(acted || scan.busy)
+        Ok((!acted).then_some(scan.busy))
     }
 
     /// Moves one tracked file along. Returns whether anything happened.
@@ -300,7 +294,7 @@ impl<C: Clock, D: Disk, A: Ask> Engine<'_, C, D, A> {
             asked.insert(info.resource_id.clone());
             // A file that changed while the question was open is asked about again next time.
             if let Some(choice) = answer
-                && self.disk.check(info) == FileCheck::Verified
+                && matches!(self.disk.check(info), FileCheck::Verified | FileCheck::Busy)
             {
                 self.keep(info, options[choice].1)?;
             }
@@ -352,7 +346,11 @@ pub(crate) fn decide(
         .find(|f| same_file(&f.info, info) && !is_gone(f.record.state()));
     let id = match known {
         Some(file) => file.id,
-        None => store.add_file(info, clock)?,
+        None => store.add_file(info, clock).map_err(|e| match e {
+            // The window and a popup decided at the same moment.
+            Error::AlreadyTracked => TransitionError::StaleRevision.into(),
+            other => other,
+        })?,
     };
     let mut file = store.file(&id)?;
     if file.record.state() == State::Detected {
@@ -379,9 +377,12 @@ pub(crate) fn remove_reviewed(
     file: &StoredFile,
     live: &FileInfo,
 ) -> Result<State, Error> {
+    let revision = file.record.revision();
+    // Checked first: a refused removal must not make an edited file look unchanged.
+    let mut trial = store.file(&file.id)?.record;
+    trial.apply(Event::ConfirmRemoval, revision, clock)?;
     // The user saw this version of the file, so that is the one to remove.
     store.update_info(&file.id, live)?;
-    let revision = file.record.revision();
     let operation = operation(&file.id, revision);
     store.remove_confirmed(
         &file.id,

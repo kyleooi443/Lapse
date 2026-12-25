@@ -554,3 +554,24 @@ fn move_exclusive_never_replaces() {
     move_exclusive(&f.file, &f.base.join("free.txt")).unwrap();
     assert!(!f.file.exists());
 }
+
+#[test]
+fn strange_names_reach_trash_and_come_back() {
+    for name in [
+        "new\nline.txt",
+        "\u{202e}gpj.exe",
+        "a&b<c>\"d'.pdf",
+        "-rf",
+        "100%25 👩‍💻.png",
+    ] {
+        let f = fixture();
+        let file = f.dir.path.join(name);
+        fs::rename(&f.file, &file).unwrap();
+        let expected = identify(&file, &f.dir).unwrap();
+        match move_to_trash(&file, &f.dir, &expected, &f.staging) {
+            Removal::Trashed { location } => take_back(&location, &file),
+            other => panic!("{name:?}: {other:?}"),
+        }
+        assert_eq!(identify(&file, &f.dir).unwrap(), expected);
+    }
+}

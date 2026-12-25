@@ -235,3 +235,14 @@ fn a_deleted_file_is_shown_as_gone() {
     let item = f.item("new.png");
     assert_eq!((item.state, item.expires_at), (View::Missing, None));
 }
+
+#[test]
+fn a_refused_removal_does_not_hide_an_edit() {
+    let mut f = Fixture::new();
+    f.act(Action::Keep, "new.png");
+    f.disk.files.borrow_mut()[1].info.size_bytes = 99;
+    // A window that still shows an older list can ask for this.
+    assert_eq!(f.act(Action::Trash, "new.png"), Outcome::default());
+    let file = f.store.files().unwrap().remove(0);
+    assert_eq!(f.disk.check(&file.info), FileCheck::Changed);
+}

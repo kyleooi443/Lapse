@@ -3,7 +3,7 @@
 use crate::engine::{Ask, Disk, Found, Question, Scan};
 use lapse_platform::{
     ApprovedDir, Comparison, FileIdentity, ObjectId, Reason, Rejection, Removal, added_at,
-    identify, is_being_written, move_exclusive, move_to_trash,
+    identify, is_being_written, is_in_use, move_exclusive, move_to_trash,
 };
 use lapse_popup::{Answer, Prompt};
 use lapse_storage::{Error, FileCheck, FileInfo, Store, TrashError};
@@ -25,7 +25,11 @@ impl SystemDisk {
         fs::create_dir_all(&self.staging)?;
         for operation in fs::read_dir(&self.staging)? {
             let operation = operation?.path();
-            for file in fs::read_dir(&operation)? {
+            // Finder may leave a file of its own here. That must not stop Lapse.
+            let Ok(files) = fs::read_dir(&operation) else {
+                continue;
+            };
+            for file in files {
                 let file = file?;
                 // If the name is taken, the file stays here and is tried again next time.
                 let _ = move_exclusive(&file.path(), &self.folder.path.join(file.file_name()));
@@ -73,6 +77,7 @@ impl Disk for SystemDisk {
         };
         match identify(&info.path, &self.folder) {
             Ok(now) => match expected.compare(&now) {
+                Comparison::Same if is_in_use(&info.path) => FileCheck::Busy,
                 Comparison::Same => FileCheck::Verified,
                 Comparison::ContentChanged => FileCheck::Changed,
                 Comparison::DifferentFile => FileCheck::Missing,
@@ -109,10 +114,6 @@ impl Disk for SystemDisk {
 
     fn put_back(&self, from: &Path, to: &Path) -> io::Result<()> {
         move_exclusive(from, to)
-    }
-
-    fn wait(&self, time: Duration) {
-        std::thread::sleep(time);
     }
 }
 
@@ -270,6 +271,24 @@ mod tests {
             modified: (-3, 250),
         };
         assert_eq!(to_identity(&to_info("/a".into(), &file)), Some(file));
+    }
+
+    #[test]
+    fn a_stray_file_in_staging_does_not_stop_lapse() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let folder = base.join("folder");
+        fs::create_dir(&folder).unwrap();
+        let disk = SystemDisk {
+            folder: ApprovedDir::approve(&folder).unwrap(),
+            staging: base.join("staging"),
+        };
+        fs::create_dir_all(disk.staging.join("one")).unwrap();
+        fs::write(disk.staging.join("one").join("a.txt"), "mine").unwrap();
+        // Finder leaves this in every folder that someone opens.
+        fs::write(disk.staging.join(".DS_Store"), "").unwrap();
+        disk.recover().unwrap();
+        assert!(folder.join("a.txt").exists());
     }
 
     #[test]

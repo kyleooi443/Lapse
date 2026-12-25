@@ -120,8 +120,23 @@ pub fn added_at(path: &Path) -> io::Result<SystemTime> {
 /// Whether a program has the file open for writing. Windows updates the modified time late, so
 /// that time alone does not show it.
 pub fn is_being_written(path: &Path) -> bool {
+    open_unwritten(path).is_err_and(is_sharing_violation)
+}
+
+/// Whether a program has the file open in a way that keeps it from the Recycle Bin, as many
+/// document and video programs do.
+pub fn is_in_use(path: &Path) -> bool {
+    OpenOptions::new()
+        .access_mode(FILE_GENERIC_READ.0 | DELETE.0)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_DELETE).0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+        .is_err_and(is_sharing_violation)
+}
+
+fn is_sharing_violation(error: io::Error) -> bool {
     const SHARING_VIOLATION: i32 = 32;
-    open_unwritten(path).is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
+    error.raw_os_error() == Some(SHARING_VIOLATION)
 }
 
 /// Moves a file without ever replacing an existing item. Both paths must be on one volume.

@@ -58,8 +58,6 @@ impl Disk for FakeDisk {
         self.files.borrow_mut().push(found);
         Ok(())
     }
-
-    fn wait(&self, _: Duration) {}
 }
 
 /// Answers questions from a list of labels. An unexpected question fails the test.
@@ -135,7 +133,8 @@ impl Fixture {
     /// One start of Lapse. Every scripted answer must be used.
     fn run(&mut self, answers: &[Option<&'static str>]) -> Option<DateTime<Utc>> {
         self.script.answers.replace(answers.to_vec());
-        let next = Engine {
+        let mut asked = HashSet::new();
+        while (Engine {
             store: &mut self.store,
             clock: &self.clock,
             disk: &self.disk,
@@ -144,14 +143,15 @@ impl Fixture {
             ask_new: self.ask_new,
             remind: self.remind,
             demo: false,
-        }
-        .run()
-        .unwrap();
+        })
+        .run(&mut asked)
+        .unwrap()
+        {}
         assert!(
             self.script.answers.borrow().is_empty(),
             "a question was not asked"
         );
-        next
+        next_run(&self.store, self.clock.now(), self.remind).unwrap()
     }
 
     fn states(&self) -> Vec<State> {
@@ -183,7 +183,7 @@ fn window_change_during_a_question_wins() {
     f.download(1, "a.png");
     let remind = f.run(&[Some("7 days")]).unwrap();
     f.clock.set(remind);
-    let next = Engine {
+    Engine {
         store: &mut f.store,
         clock: &f.clock,
         disk: &f.disk,
@@ -193,9 +193,10 @@ fn window_change_during_a_question_wins() {
         remind: true,
         demo: false,
     }
-    .run()
+    .run(&mut HashSet::new())
     .unwrap();
-    assert_eq!((next, f.states()), (None, vec![State::Protected]));
+    assert_eq!(f.states(), [State::Protected]);
+    assert_eq!(next_run(&f.store, f.clock.now(), true).unwrap(), None);
 }
 
 #[test]
@@ -285,7 +286,7 @@ fn ignored_reminder_does_not_stop_the_deadline() {
         remind: true,
         demo: false,
     }
-    .run()
+    .run(&mut HashSet::new())
     .unwrap();
     assert_eq!((f.trashed(), f.states()), (1, vec![State::Trashed]));
 }
@@ -477,4 +478,225 @@ fn long_names_keep_their_ending() {
     f.download(1, &format!("{}.pdf", "x".repeat(200)));
     let short = name(&f.disk.files.borrow()[0].info);
     assert!(short.chars().count() <= 44 && short.ends_with(".pdf"));
+}
+
+/// Picks answers at random and notes the names that it agreed to remove.
+struct Whim<'a>(
+    &'a dyn Fn(usize) -> usize,
+    &'a RefCell<HashSet<Vec<u8>>>,
+    &'a FakeDisk,
+);
+
+impl Ask for Whim<'_> {
+    fn ask(&self, q: &Question) -> Option<usize> {
+        let pick = self.0(q.choices.len() + 1);
+        if q.choices.get(pick) == Some(&REMOVE) {
+            let files = self.2.files.borrow();
+            let file = files.iter().find(|f| f.info.path == q.file).unwrap();
+            self.1.borrow_mut().insert(file.info.resource_id.clone());
+        }
+        (pick < q.choices.len()).then_some(pick)
+    }
+}
+
+#[test]
+fn nothing_random_removes_a_file_without_a_reason() {
+    use crate::desk::{Action, Before, Desk, View};
+    for seed in 1..=8u64 {
+        let state = Cell::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let roll = |n: usize| {
+            let mut x = state.get();
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            state.set(x);
+            (x >> 20) as usize % n
+        };
+        let mut f = Fixture::new();
+        f.disk.trash_is_open.set(true);
+        f.remind = seed % 2 == 0;
+        let approved = RefCell::new(HashSet::new());
+        let mut next = 1u8;
+        let mut undo: Vec<Before> = vec![];
+        for step in 0..120 {
+            let count = f.disk.files.borrow().len();
+            let live = (count > 0).then(|| roll(count));
+            // The records before this step decide what may be removed in it.
+            let before = f.store.files().unwrap();
+            let gone = f.trashed();
+            approved.borrow_mut().clear();
+            match (roll(18), live) {
+                (0 | 1, _) if next < 250 => {
+                    f.download(next, &format!("f{next}.zip"));
+                    next += 1;
+                }
+                (2, Some(i)) => f.disk.files.borrow_mut()[i].info.size_bytes += 1,
+                (3, Some(i)) => {
+                    let mut files = f.disk.files.borrow_mut();
+                    files[i].info.path = Path::new("/downloads").join(format!("r{step}.zip"));
+                }
+                (4, Some(i)) => drop(f.disk.files.borrow_mut().remove(i)),
+                // Another file takes over the name.
+                (5, Some(i)) if next < 250 => {
+                    f.disk.files.borrow_mut()[i].info.resource_id = vec![next];
+                    next += 1;
+                }
+                // Exactly when Lapse would start, or a little late.
+                (6 | 12, _) => {
+                    if let Some(at) = next_run(&f.store, f.clock.now(), f.remind).unwrap() {
+                        f.clock.set(at + TimeDelta::minutes(roll(7) as i64));
+                    }
+                }
+                (7, _) => f.clock.advance(TimeDelta::hours(roll(400) as i64)),
+                (8, _) => f.clock.advance(-TimeDelta::hours(roll(5) as i64)),
+                (9, _) => f.store.set_paused(roll(2) == 0).unwrap(),
+                (10, _) => f.disk.in_use.set(roll(3) == 0),
+                (11, _) => {
+                    let mut desk = Desk {
+                        store: &mut f.store,
+                        clock: &f.clock,
+                        disk: &f.disk,
+                        installed_at: f.installed_at,
+                    };
+                    if roll(4) == 0 {
+                        desk.undo(&undo).unwrap();
+                        continue;
+                    }
+                    let files = desk.snapshot().unwrap().files;
+                    let action = [
+                        Action::Keep,
+                        Action::Protect,
+                        Action::Unprotect,
+                        Action::Dismiss,
+                        Action::Cancel,
+                        Action::Trash,
+                        Action::Restore,
+                    ][roll(7)];
+                    let picked: Vec<_> = files.iter().filter(|_| roll(3) == 0).collect();
+                    let reviewed = picked.iter().all(|p| p.state == View::Review);
+                    if action == Action::Restore && picked.len() != 1 {
+                        continue;
+                    }
+                    let ids: Vec<String> = picked.iter().map(|p| p.id.clone()).collect();
+                    undo = picked
+                        .iter()
+                        .map(|p| Before {
+                            id: p.id.clone(),
+                            state: p.state,
+                            expires_at: p.expires_at,
+                        })
+                        .collect();
+                    // Zero and the past are times that a window should never send.
+                    let until = f.clock.now() + TimeDelta::hours(roll(200) as i64 - 20);
+                    if action == Action::Restore && f.disk.trashed.borrow().is_empty() {
+                        continue;
+                    }
+                    if action == Action::Restore {
+                        let last = f.disk.trashed.borrow().last().unwrap().info.path.clone();
+                        if last.file_name().unwrap().to_string_lossy() != picked[0].name {
+                            continue;
+                        }
+                    }
+                    if action == Action::Trash && reviewed {
+                        let files = f.disk.files.borrow();
+                        for p in &picked {
+                            let named = |x: &&Found| x.info.path.ends_with(&p.name);
+                            let id = files.iter().find(named).map(|x| x.info.resource_id.clone());
+                            approved.borrow_mut().extend(id);
+                        }
+                    }
+                    let result = desk.act(action, &ids, Some(until));
+                    assert!(
+                        result.is_ok(),
+                        "seed {seed} step {step} {action:?}: {result:?}"
+                    );
+                    if action == Action::Trash && !reviewed {
+                        continue;
+                    }
+                }
+                _ => {
+                    let (now, paused) = (f.clock.now(), f.store.paused().unwrap());
+                    let result = Engine {
+                        store: &mut f.store,
+                        clock: &f.clock,
+                        disk: &f.disk,
+                        ask: &Whim(&roll, &approved, &f.disk),
+                        installed_at: f.installed_at,
+                        ask_new: roll(4) > 0,
+                        remind: f.remind,
+                        demo: false,
+                    }
+                    .run(&mut HashSet::new());
+                    assert!(result.is_ok(), "seed {seed} step {step}: {result:?}");
+                    for removed in &f.disk.trashed.borrow()[gone..] {
+                        let id = &removed.info.resource_id;
+                        let known = before.iter().rev().find(|b| b.info.resource_id == *id);
+                        let on_time = known.is_some_and(|b| {
+                            !paused
+                                && b.info.size_bytes == removed.info.size_bytes
+                                && b.record.schedule().is_some_and(|s| s.expires_at() <= now)
+                        });
+                        assert!(
+                            on_time || approved.borrow().contains(id),
+                            "seed {seed} step {step}: removed {removed:?}, known as {known:?}"
+                        );
+                    }
+                    continue;
+                }
+            }
+            for removed in f.disk.trashed.borrow().iter().skip(gone) {
+                let id = &removed.info.resource_id;
+                assert!(
+                    approved.borrow().contains(id),
+                    "seed {seed} step {step}: {removed:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_answer_counts_while_the_file_is_open_elsewhere() {
+    let mut f = Fixture::new();
+    f.download(1, "movie.mp4");
+    f.disk.in_use.set(true);
+    f.run(&[Some("7 days")]);
+    assert_eq!(f.states(), [State::Scheduled]);
+}
+
+#[test]
+fn window_and_popup_deciding_at_once_is_a_conflict_not_a_failure() {
+    let f = Fixture::new();
+    let db = f._dir.path().join("lapse.db");
+    let barrier = std::sync::Barrier::new(2);
+    let failed = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let mut store = Store::open(&db).unwrap();
+                for id in 0..60 {
+                    let info = FileInfo {
+                        path: format!("/downloads/{id}").into(),
+                        platform_reference: vec![],
+                        volume_id: vec![1],
+                        resource_id: vec![id],
+                        size_bytes: 1,
+                        modified_at_ns: 1,
+                    };
+                    barrier.wait();
+                    let result = decide(
+                        &mut store,
+                        &lapse_core::clock::SystemClock,
+                        &info,
+                        Keep::Never,
+                    );
+                    failed
+                        .lock()
+                        .unwrap()
+                        .extend(result.err().filter(|e| !matches!(e, Error::Transition(_))));
+                }
+            });
+        }
+    });
+    assert!(failed.lock().unwrap().is_empty(), "{failed:?}");
 }
