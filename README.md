@@ -48,7 +48,7 @@ Open `target/Lapse.app` and choose **Watch Downloads**. macOS then starts Lapse 
 
 ### Windows
 
-1. Sign in to GitHub, open the newest successful [Windows build](https://github.com/kyleooi443/Lapse/actions/workflows/windows.yml) and download **Lapse-Windows**.
+1. Download [Lapse-Windows.zip](https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Windows.zip).
 2. Extract the whole zip to a folder that you keep.
 3. Open `Lapse.exe`. If Windows warns you, choose **More info**, then **Run anyway**.
 4. Choose **Watch Downloads**.
