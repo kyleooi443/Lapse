@@ -32,9 +32,29 @@ Lapse is an early test version and is not signed, so your system may warn you wh
 
 ### Mac
 
-You need a Mac with Apple silicon, macOS 14 or later, [Node.js](https://nodejs.org) 24 and [Rust](https://rustup.rs). So far, Lapse has only been tried on macOS 27.
+You need a Mac with Apple silicon and macOS 14 or later. So far, Lapse has only been tried on macOS 27.
 
-In the Lapse folder, run:
+1. Download [Lapse.dmg](https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse.dmg) and open it.
+2. Drag Lapse to Applications, then open it from there. macOS blocks it the first time. Close the warning.
+3. In System Settings, open **Privacy & Security**, scroll down and choose **Open Anyway**.
+4. Choose **Watch Downloads**. macOS then starts Lapse only for a new file or a deadline.
+
+To remove Lapse, first choose **Stop watching** in Settings. Then move it to the Trash.
+
+### Windows
+
+1. Download [Lapse-Setup.exe](https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Setup.exe) and open it. If Windows warns you, choose **More info**, then **Run anyway**.
+2. Open Lapse and choose **Watch Downloads**.
+
+On Windows, a small program, `lapse-agent.exe`, keeps waiting in the background and starts when you sign in.
+
+To update Lapse, open the newer `Lapse-Setup.exe`. To remove it, use **Installed apps** in Windows Settings.
+
+You can also use Lapse without installing it. Extract all of [Lapse-Windows.zip](https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Windows.zip) to a folder that you keep. Before you move, update or remove that folder, choose **Stop watching** in Settings and close the window.
+
+### Build it yourself on a Mac
+
+You also need [Node.js](https://nodejs.org) 24 and [Rust](https://rustup.rs). In the Lapse folder, run:
 
 ```bash
 npm --prefix apps/desktop ci
@@ -44,18 +64,7 @@ npm --prefix apps/desktop ci
 sh scripts/build-mac.sh
 ```
 
-Open `target/Lapse.app` and choose **Watch Downloads**. macOS then starts Lapse only for a new file or a deadline.
-
-### Windows
-
-1. Download [Lapse-Windows.zip](https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Windows.zip).
-2. Extract the whole zip to a folder that you keep.
-3. Open `Lapse.exe`. If Windows warns you, choose **More info**, then **Run anyway**.
-4. Choose **Watch Downloads**.
-
-On Windows, a small program, `lapse-agent.exe`, keeps waiting in the background and starts when you sign in.
-
-To move, update or remove Lapse on Windows, first choose **Stop watching** in Settings and close the window.
+This makes `target/Lapse.app`.
 
 ## What it can't do yet
 
