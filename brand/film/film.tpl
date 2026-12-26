@@ -20,6 +20,7 @@ h2 { position: absolute; left: 0; width: 100%; text-align: center; font: 400 96p
 .tile b { font-weight: 500; font-size: 26px; color: #1d1d1f; }
 #t1, #t2 { top: 710px; } #t3 { top: 485px; font-size: 104px; }
 #t4 { top: 270px; }
+#t8 { top: 520px; font-size: 128px; } #t9 { top: 395px; font-size: 128px; } #t10 { top: 540px; font-size: 128px; }
 #zoom, #follow { position: absolute; inset: 0; }
 #popup { position: absolute; left: 337px; top: 440px; width: 1245px; height: 336px; border-radius: 54px; background: #fdfdfd; box-shadow: 0 0 0 1.5px rgb(0 0 0 / .16), 0 36px 80px -12px rgb(0 0 0 / .28); font-size: 39px; color: #1f1f21; }
 #popup svg { position: absolute; left: 70px; top: 56px; height: 112px; }
@@ -46,7 +47,8 @@ h2 { position: absolute; left: 0; width: 100%; text-align: center; font: 400 96p
 </div>
 <script>
 const tl = gsap.timeline({ paused: true });
-let late = 0; // Seconds added to every scene after the first one.
+let late = 0; // Seconds added to the times of the scene below it.
+const LATE = @@LATE, FORGET = @@FORGET, NOTHING = @@NOTHING;
 const go = (el, from, to, at) => tl.fromTo(el, from, { immediateRender: false, ...to }, at + late);
 const put = (el, to, at) => tl.set(el, to, at + late);
 // Everything starts in its first state, so any frame can be drawn on its own.
@@ -73,7 +75,7 @@ go('#cam', { scale: .34 }, { scale: 6, duration: .4, ease: 'power3.in' }, 4.35);
 go('#cam', { opacity: .1, filter: 'blur(0px)' }, { opacity: 0, filter: 'blur(16px)', duration: .3, ease: 'power2.in' }, 4.45);
 
 // 2. The real popup swings in. The cursor passes "30 days", settles on "7 days", and the camera follows it.
-late = @@LATE;
+late = LATE;
 words('#t4', 3.85, .1);
 gsap.set('#popup', { transformPerspective: 1600, transformOrigin: '339px 252px' });
 go('#popup', { x: 2400, rotationY: -46, filter: 'blur(16px)' }, { x: 0, filter: 'blur(0px)', duration: .6, ease: 'expo.out' }, 4.55);
@@ -94,19 +96,29 @@ go('#pick', { scale: 1 }, { scale: .94, duration: .07 }, 7.13);
 go('#cursor', { scale: .84 }, { scale: 1, duration: .12 }, 7.2);
 go('#cursor', { opacity: 1 }, { opacity: 0, duration: .16 }, 7.3);
 
-// 3. The button itself becomes a small far screen. Every day, on the beat, it swings and lands closer.
+// 3. The button leaves as a small card and drifts out of mind. Then, every day, on the beat, it swings and lands closer.
 const beat = 60 / 132, out = 7.2 + 6 * beat;
 const at = [0, 2, 3, 4, 4.5, 5, 5.5].map((n) => 7.2 + n * beat);
 const pose = [[.25, 24, -42, 9], [.33, -16, 36, -8], [.43, 16, -31, 7], [.54, -12, 25, -5], [.65, 9, -19, 4], [.77, -6, 13, -3], [.89, 4, -7, 1.5]]
   .map(([size, rotationX, rotationY, rotationZ]) => ({ scaleX: size, scaleY: size, rotationX, rotationY, rotationZ, borderRadius: 100 }));
-const flat = { rotationX: 0, rotationY: 0, rotationZ: 0 };
+const flat = { y: 0, rotationX: 0, rotationY: 0, rotationZ: 0 };
+pose.forEach((p) => { p.y = 0; });
 gsap.set('#flood', { transformPerspective: 1700 });
 put('#pick', { opacity: 0 }, 7.2);
 go('#popup', { scale: 1, opacity: 1, filter: 'blur(0px)' }, { scale: .8, opacity: 0, filter: 'blur(14px)', duration: .28, ease: 'power2.out' }, 7.2);
 const born = { scaleX: 190 * S * .94 / 1920, scaleY: 72 * S * .94 / 1080, ...flat, borderRadius: 220 };
+const away = { scaleX: .12, scaleY: .12, y: -170, rotationX: 10, rotationY: -26, rotationZ: 5, borderRadius: 160 };
+const asleep = { scaleX: .06, scaleY: .06, y: -215, rotationX: -6, rotationY: 22, rotationZ: -4, borderRadius: 160 };
+put('#n7', { opacity: 1 }, 7.2);
+put('#level', { opacity: 0 }, 7.2); // The characters turn to stripes on a card this small.
+go('#flood', born, { ...away, duration: .75, ease: 'power3.out' }, 7.2);
+go('#flood', away, { ...asleep, duration: FORGET - .75, ease: 'sine.inOut' }, 7.95);
+words('#t8', 7.65, .16); gone('#t8 .w', 7.2 + FORGET - .2);
+late = LATE + FORGET;
+go('#level', { opacity: 0 }, { opacity: 1, duration: .3, ease: 'none' }, 7.3);
 at.forEach((t, k) => {
   const el = `#n${7 - k}`, end = at[k + 1] ?? out;
-  go('#flood', k ? pose[k - 1] : born, { ...pose[k], duration: end - t, ease: k ? 'expo.out' : 'power4.out' }, t);
+  go('#flood', k ? pose[k - 1] : asleep, { ...pose[k], duration: end - t, ease: k ? 'expo.out' : 'power4.out' }, t);
   go(el, { opacity: 1, yPercent: k ? 100 : 0, filter: `blur(${k ? 12 : 0}px)` }, { opacity: 1, yPercent: 0, filter: 'blur(0px)', duration: .14, ease: 'power4.out' }, t);
   if (k < 6) go(el, { yPercent: 0, filter: 'blur(0px)' }, { yPercent: -100, filter: 'blur(12px)', duration: .14, ease: 'power4.out' }, end);
   else put(el, { opacity: 0 }, end);
@@ -125,6 +137,10 @@ go('#b1', { yPercent: 0 }, { yPercent: -130, duration: .25, ease: 'power3.inOut'
 go('#b2', { yPercent: 130 }, { yPercent: 0, duration: .3, ease: 'power4.out' }, 12.6);
 put('#m2', { opacity: 1 }, 12.76);
 gone('#t5 .w, #bins, #m2', 13.75);
+
+// Out of mind.
+words('#t9', 14, .12); words('#t10', 14.4, .12); gone('#t9 .w, #t10 .w', 13.9 + NOTHING - .2);
+late += NOTHING;
 
 // 5. The line, then the logo. Its orange corner turns into place like a clock hand.
 go('#t6', { opacity: 1, scale: 1.3, filter: 'blur(18px)' }, { opacity: 1, scale: 1, filter: 'blur(0px)', duration: .2, ease: 'power4.out' }, 13.9);
@@ -152,7 +168,9 @@ const bits = (() => {
 })();
 
 function draw(now) {
-  const t = now - @@LATE;
+  // The scenes' own time, which stands still during the two quiet stops. Movement keeps following `now`.
+  let t = now - LATE;
+  for (const [stop, length] of [[7.2, FORGET], [13.8, NOTHING]]) if (t > stop) t = Math.max(stop, t - length);
   const [pen, lev] = pens;
   pen.clearRect(0, 0, 1920, 1080);
   pen.font = '19px Menlo, monospace';
@@ -162,9 +180,9 @@ function draw(now) {
   if (lift) for (let c = 0; c < COLS; c++) {
     const x = c * W, side = Math.abs(x / 1920 - .5) * 2, near = Math.exp(-(((x - spot) / 260) ** 2)) * heat;
     const pile = .16 * Math.exp(-(((x - 630) / 330) ** 2)) * ease(12, 13.4, t) * (1 - ease(13.8, 14.3, t));
-    const tall = 1080 * (lift * (.45 + .75 * side * side + .2 * Math.sin(x * .004 + t * 1.3)) + pile + .16 * near);
+    const tall = 1080 * (lift * (.45 + .75 * side * side + .2 * Math.sin(x * .004 + now * 1.3)) + pile + .16 * near);
     for (let r = ROWS - 1; r > 0 && 1080 - r * H < tall; r--) {
-      const depth = 1 - (1080 - r * H) / tall, grain = Math.sin(rand(c, r) * 6.283 + t * 2.5) * .5 + .5;
+      const depth = 1 - (1080 - r * H) / tall, grain = Math.sin(rand(c, r) * 6.283 + now * 2.5) * .5 + .5;
       if (grain > depth * 1.9) continue;
       pen.fillStyle = `rgb(${70 + 170 * near} ${72 + 53 * near} ${80 - 60 * near} / ${Math.min(1, depth * 1.2) * (.45 + .5 * near)})`;
       pen.fillText(CHARS[Math.min(9, Math.floor(depth * 8 + grain * 2.5))], x, r * H);
@@ -184,10 +202,10 @@ function draw(now) {
     [...at.slice(1), out].forEach((d) => { full -= ease(d, d + .16, t) / 7; });
     lev.clearRect(0, 0, 1920, 1080);
     for (let c = 0; c < COLS; c++) {
-      const top = 1080 * (1 - full) + 22 * Math.sin(c * .13 + t * 5) * Math.min(1, full * 7);
+      const top = 1080 * (1 - full) + 22 * Math.sin(c * .13 + now * 5) * Math.min(1, full * 7);
       for (let r = 0; r < ROWS; r++) {
         if (r * H < top || full < .01) continue;
-        const depth = Math.min(1, (r * H - top) / 420 + .15), grain = Math.sin(rand(c, r) * 6.283 + t * 6) * .5 + .5;
+        const depth = Math.min(1, (r * H - top) / 420 + .15), grain = Math.sin(rand(c, r) * 6.283 + now * 6) * .5 + .5;
         if (grain > depth * 1.6) continue;
         lev.fillStyle = `rgb(110 40 0 / ${.2 + .42 * depth})`;
         lev.fillText(CHARS[Math.min(9, Math.floor(depth * 7 + grain * 2.5))], c * W, r * H);

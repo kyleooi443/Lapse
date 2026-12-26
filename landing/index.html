@@ -30,7 +30,8 @@ h2 { font-size: clamp(2rem, 4.4vw, 3.25rem); }
 
 .first { min-height: 100svh; padding-block: clamp(1.25rem, 3svh, 2.5rem) 1rem; text-align: center; }
 /* Files made of the same characters as the ground. They sit close in, pass behind the words and crumble at the bottom. */
-.first { position: relative; }
+/* --gap sets every space in the column, so they shrink together on short screens. */
+.first { position: relative; --gap: clamp(1rem, 3.6svh, 2.25rem); }
 .first > canvas { position: absolute; z-index: -2; left: 0; bottom: 0; width: 100%; height: 100%; pointer-events: none; }
 .drift { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; }
 .drift span { position: absolute; left: var(--l); top: var(--t); width: var(--w); animation: drift var(--s) ease-in-out infinite; }
@@ -43,15 +44,36 @@ h2 { font-size: clamp(2rem, 4.4vw, 3.25rem); }
   75% { translate: -1.5rem .25rem; rotate: -1deg; }
 }
 .logo { display: block; height: 2.25rem; width: auto; margin-top: auto; }
-h1 { margin-top: clamp(1.25rem, 4.6svh, 2.75rem); font-size: clamp(1.75rem, min(5.4vw, 9svh), 5rem); }
+h1 { margin-top: var(--gap); font-size: clamp(1.75rem, min(5.4vw, 9svh), 5rem); }
 h1 span { display: block; }
-.lede { max-width: 35rem; margin-top: clamp(.75rem, 2.4svh, 1.5rem); text-wrap: balance; }
-.get { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .375rem 1.125rem; margin-top: clamp(.875rem, 2.6svh, 1.625rem); font-size: .9375rem; }
+.lede { max-width: 35rem; margin-top: calc(var(--gap) * .75); text-wrap: balance; }
+.get span { flex-basis: 100%; }
+.get { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: calc(var(--gap) / 2) .75rem; margin-top: var(--gap); font-size: .9375rem; }
 .button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .5rem 1.375rem; border-radius: 10rem; background: var(--text); color: #fff; font-weight: 600; text-decoration: none; }
 .button:hover { background: #2c2e33; }
+.button { gap: .5rem; white-space: nowrap; }
+.button[hidden] { display: none; }
+.button svg { width: 1.125rem; height: 1.125rem; fill: currentColor; }
+.plain { background: #fff; color: var(--text); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .22); }
+.plain:hover { background: #f1f1f3; }
+
+/* One download button that opens a small list below it. */
+.get { position: relative; z-index: 1; }
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary svg { width: .875rem; height: .875rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: rotate .2s; }
+.menu[open] summary svg { rotate: 180deg; }
+.menu div { position: absolute; left: 0; width: 18rem; margin-top: .5rem; border-radius: 1.25rem; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1.25rem 2.5rem -1rem rgb(0 0 0 / .3); overflow: hidden; font: 1rem/1.35 var(--ui); text-align: left; }
+.menu a { display: block; padding: .75rem 1.125rem; text-decoration: none; }
+.menu a + a { border-top: 1px solid rgb(0 0 0 / .12); }
+.menu a:hover { background: rgb(0 0 0 / .04); }
+.menu a:focus-visible { outline-offset: -4px; border-radius: 1.25rem; }
+.menu b { display: block; font-weight: 600; }
+.menu small { color: #4a4d54; font-size: .875rem; }
 
 /* A sample of the popup: one flat card, with its choices split by thin lines. */
-.popup { width: min(100%, 25.5rem); min-width: 0; margin: clamp(1.5rem, 6svh, 3.5rem) 0 auto; padding: 0; border: 0; border-radius: 1.25rem; background: rgb(255 255 255 / .76); box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1.25rem 2.5rem -1rem rgb(0 0 0 / .22); -webkit-backdrop-filter: blur(.75rem); backdrop-filter: blur(.75rem); overflow: hidden; font: 1rem/1.35 var(--ui); text-align: left; }
+.popup { width: min(100%, 25.5rem); min-width: 0; margin: calc(var(--gap) * 1.5) 0 auto; padding: 0; border: 0; border-radius: 1.25rem; background: rgb(255 255 255 / .76); box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1.25rem 2.5rem -1rem rgb(0 0 0 / .22); -webkit-backdrop-filter: blur(.75rem); backdrop-filter: blur(.75rem); overflow: hidden; font: 1rem/1.35 var(--ui); text-align: left; }
 .note { display: flex; align-items: center; gap: .875rem; padding: .875rem .75rem .875rem 1.125rem; }
 .note img { display: block; flex: none; width: auto; height: 2rem; }
 .note div { flex: 1; min-width: 0; }
@@ -72,12 +94,19 @@ h1 span { display: block; }
 .next svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .next:hover { text-decoration: underline; }
 
-/* Demo, questions and footer share one left edge. */
+/* The film is centered like the first screen. Questions and footer share the same edges. */
 .row { width: min(100%, 66rem); }
-#demo { padding-top: clamp(4rem, 9svh, 6rem); }
-.row h2 { text-align: left; }
-#demo video { display: block; width: 100%; height: auto; margin-block: clamp(1.5rem, 4svh, 2.5rem) 1rem; border-radius: 1rem; box-shadow: 0 0 0 1px var(--line); }
-#demo p { max-width: 44rem; color: var(--soft); font-size: .9375rem; }
+#faq h2 { text-align: left; }
+#demo { padding-block: clamp(4rem, 9svh, 6rem) clamp(1rem, 3svh, 2rem); }
+#demo p { max-width: 44rem; margin: 1.25rem auto 0; color: var(--soft); text-align: center; text-wrap: balance; }
+/* The film gets narrower on short screens, so the heading, text and film fit together. */
+.film { position: relative; width: min(100%, max(40rem, (100svh - 18rem) * 16 / 9)); margin: clamp(2rem, 4.5svh, 3rem) auto 0; }
+.film video { display: block; width: 100%; height: auto; border-radius: 1rem; box-shadow: 0 0 0 1px var(--line), 0 1.5rem 3rem -1.5rem rgb(0 0 0 / .18); }
+.film button { position: absolute; left: 50%; top: 84%; translate: -50% -50%; border: 0; font: 600 1rem var(--mono); cursor: pointer; }
+.film.quiet button { left: auto; right: 1rem; top: auto; bottom: 1rem; translate: none; min-height: 2.25rem; padding: .25rem .875rem; background: rgb(255 255 255 / .8); color: var(--text); box-shadow: 0 0 0 1px rgb(0 0 0 / .12); font-size: .875rem; }
+.film.quiet button:hover { background: #fff; }
+/* The area to click stays larger than the button looks. */
+.film.quiet button::after { content: ""; position: absolute; inset: -.25rem; }
 
 .faq { border-bottom: 1px solid var(--line); }
 @media (min-width: 60rem) {
@@ -85,23 +114,32 @@ h1 span { display: block; }
   #faq h2 { position: sticky; top: 3rem; }
 }
 @media (max-width: 59.99rem) { .faq { margin-top: 2rem; } }
-details { border-top: 1px solid var(--line); }
-summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; padding-block: 1rem; font-weight: 500; cursor: pointer; list-style: none; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: ""; flex: none; width: .5625rem; height: .5625rem; margin-right: .25rem; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.1875rem; transition: rotate .25s, translate .25s; }
-[open] summary::after { rotate: 225deg; translate: 0 .125rem; }
-summary:hover::after { border-color: var(--text); }
-details > :not(summary) { max-width: 40rem; margin-bottom: .75rem; color: #33353a; }
-details > :last-child { margin-bottom: 1.5rem; }
-details a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-details code { font: inherit; color: var(--text); overflow-wrap: anywhere; }
+.faq details { border-top: 1px solid var(--line); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; padding-block: 1rem; font-weight: 500; cursor: pointer; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; flex: none; width: .5625rem; height: .5625rem; margin-right: .25rem; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.1875rem; transition: rotate .25s, translate .25s; }
+.faq [open] summary::after { rotate: 225deg; translate: 0 .125rem; }
+.faq summary:hover::after { border-color: var(--text); }
+.faq details > :not(summary) { max-width: 40rem; margin-bottom: .75rem; color: #33353a; }
+.faq details > :last-child { margin-bottom: 1.5rem; }
+.faq details code { font: inherit; color: var(--text); overflow-wrap: anywhere; }
 
-footer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1.5rem 2rem; max-width: 68.5rem; margin-inline: auto; padding: 2rem 1.25rem 3rem; font-size: .9375rem; }
-footer img { display: block; height: 2.25rem; width: auto; }
-footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; justify-content: end; }
-footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-footer .button { justify-self: end; }
-footer p { color: var(--soft); }
+/* One card split by a thin line, like the popup. */
+#download { padding-top: clamp(1rem, 3svh, 2rem); }
+#download > p { margin-top: 1.25rem; color: var(--soft); text-align: center; text-wrap: balance; }
+.systems { display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 48rem); margin-top: clamp(2rem, 4.5svh, 3rem); border-radius: 1.25rem; box-shadow: 0 0 0 1px var(--line), 0 1.5rem 3rem -1.5rem rgb(0 0 0 / .18); text-align: center; }
+.systems > div { display: flex; flex-direction: column; align-items: center; padding: 2.25rem 1.75rem; }
+.systems > div + div { border-left: 1px solid var(--line); }
+.systems h3 { font: 600 1.375rem/1.3 var(--ui); }
+.systems p { color: var(--soft); font: .9375rem/1.5 var(--ui); text-wrap: balance; }
+.systems h3 + p { margin-top: .25rem; }
+.systems .button { margin-top: 1.5rem; }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 2rem; width: min(100% - 2.5rem, 66rem); margin-inline: auto; padding-block: 1.5rem 2rem; border-top: 1px solid var(--line); font-size: .875rem; }
+footer img { display: block; height: 1.75rem; width: auto; }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+footer nav a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--soft); text-decoration: none; }
+footer nav a:hover { color: var(--text); text-decoration: underline; }
 
 @media (max-width: 40rem) {
   body { font-size: .9375rem; }
@@ -110,21 +148,29 @@ footer p { color: var(--soft); }
   .logo { height: 2rem; }
   h1 { font-size: min(10.8vw, 3.25rem); line-height: 1.12; }
   .lede { max-width: 31ch; }
-  .get { flex-direction: column; gap: .75rem; width: min(100%, 25.5rem); margin-top: 1.5rem; }
-  .button { justify-content: center; width: 100%; min-height: 3.125rem; font-size: 1rem; }
+  .get { width: min(100%, 25.5rem); }
+  .button { justify-content: center; min-height: 3.125rem; font-size: 1rem; }
+  .get > :not(span) { flex: 1 1 8rem; }
+  .menu { position: static; }
+  .menu summary { width: 100%; }
+  .menu div { right: 0; width: auto; }
   .get span { color: #4a4d54; font-size: .875rem; }
-  .popup { margin-top: clamp(1.5rem, 4svh, 2.25rem); }
   /* Room for a two-line answer, so the popup keeps its height when you pick a time. */
   .note { min-height: 5.75rem; }
   .times { grid-template-columns: 1fr 1fr; }
   .times label:nth-of-type(odd) { border-left: 0; }
   h2 { font-size: min(8.6vw, 2.75rem); }
-  #demo { padding-block: 5rem 3rem; }
+  #demo { padding-block: 5rem 2rem; }
+  /* Smaller to clear the picture, with the same area to tap. */
+  .film button { min-height: 2.25rem; padding: .25rem 1rem; font-size: .875rem; }
+  .film.quiet button { right: .625rem; bottom: .625rem; }
+  .film button::after { content: ""; position: absolute; inset: -.25rem; }
   #faq { padding-block: 3rem 4rem; }
-  footer { grid-template-columns: 1fr; padding-block: 1rem 3rem; }
-  footer .button { justify-self: stretch; }
-  footer nav { flex-direction: column; }
-  footer nav a { align-self: start; }
+  .systems { grid-template-columns: 1fr; }
+  .systems > div { padding: 1.75rem 1.25rem; }
+  .systems > div + div { border: solid var(--line); border-width: 1px 0 0; }
+  .systems .button { align-self: stretch; margin-top: 1.25rem; }
+  footer { padding-top: 1.25rem; }
 }
 html:not(.js) :is(.times, .later) { display: none; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::after { transition: none !important; animation: none !important; } }
@@ -142,7 +188,16 @@ html:not(.js) :is(.times, .later) { display: none; }
     <img class="logo" data-quiet src="lockup.svg" width="154" height="48" alt="Lapse">
     <h1 data-quiet><span>Decide now.</span> <span>Forget it later.</span></h1>
     <p class="lede" data-quiet>When a file lands in Downloads, pick when it should go. Lapse moves it to the Trash or Recycle Bin for you.</p>
-    <div class="get" data-quiet><a class="button" href="https://github.com/kyleooi443/Lapse#get-lapse">Get Lapse on GitHub</a><span>Early test version</span></div>
+    <div class="get" data-quiet>
+      <details class="menu">
+        <summary class="button">Download<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></summary>
+        <div>
+          <a href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse.dmg"><b>Mac</b><small>Apple silicon, macOS 14 or later</small></a>
+          <a href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Setup.exe"><b>Windows</b><small>Installer, still in testing</small></a>
+        </div>
+      </details>
+      <a class="button plain" href="https://github.com/kyleooi443/Lapse"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+      <span>Early test version. <a href="#faq">Questions</a></span></div>
 
     <fieldset class="popup" aria-label="Try the Lapse popup">
       <div class="note">
@@ -158,14 +213,17 @@ html:not(.js) :is(.times, .later) { display: none; }
       </div>
     </fieldset>
 
-    <a class="next" href="#demo" data-quiet>Watch the video<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></a>
+    <a class="next" href="#demo" data-quiet>Scroll<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></a>
   </section>
 
   <section id="demo">
     <div class="row">
       <h2>It asks right away.</h2>
-      <video src="lapse.mp4" poster="img/poster.jpg" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Lapse in 22 seconds" aria-describedby="film"></video>
-      <p id="film">You download basura.png and forget it. Lapse asks how long to keep it. You pick 7 days, the days run out, and it moves to the Trash or Recycle Bin. The seven days are sped up.</p>
+      <p id="film">You download basura.png. Lapse asks how long to keep it. You pick 7 days and forget it. When the days run out, it moves to the Trash or Recycle Bin. The seven days are sped up.</p>
+      <div class="film">
+        <video src="lapse.mp4" poster="img/poster.jpg" width="1920" height="1080" controls playsinline preload="metadata" aria-label="Lapse in 26 seconds" aria-describedby="film"></video>
+        <button type="button" class="button" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5Z"/></svg>Play</button>
+      </div>
     </div>
   </section>
 
@@ -180,21 +238,34 @@ html:not(.js) :is(.times, .later) { display: none; }
       <details><summary>Can it watch other folders?</summary><p>Yes. Lapse starts with Downloads. To add more, open Settings and choose Add folders. Lapse asks about files that arrive after you add a folder.</p></details>
       <details><summary>Does it cost anything or need an account?</summary><p>No. Lapse is free and open source. There is no account and no browser extension. Your files and their names stay on your computer.</p></details>
       <details><summary>Does it run all the time?</summary><p>On a Mac, no. macOS starts Lapse only for a new file or a deadline.</p><p>On Windows, a small program waits in the background and starts when you sign in.</p></details>
-      <details><summary>How do I get it on a Mac?</summary><p>Download the file, open it and drag Lapse to Applications. macOS blocks it the first time. To allow it, choose Open Anyway in System Settings, under Privacy &amp; Security.</p><p>You need a Mac with Apple silicon and macOS 14 or later. So far, Lapse has only been tried on macOS 27.</p><p><a href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse.dmg">Download Lapse for Mac</a></p><p><a href="https://github.com/kyleooi443/Lapse#mac">Read the Mac steps on GitHub</a></p></details>
-      <details><summary>How do I get it on Windows?</summary><p>Download the installer and open it. If Windows warns you, choose More info, then Run anyway. The Windows version is still in testing.</p><p><a href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Setup.exe">Download Lapse for Windows</a></p><p><a href="https://github.com/kyleooi443/Lapse#windows">Read the Windows steps on GitHub</a></p></details>
       <details><summary>What can’t it do yet?</summary><p>Lapse does not look into folders inside a watched folder. It cannot watch folders that are kept in iCloud or OneDrive. It does not run on Intel Macs. On Windows, it does not ask about files that you move into a watched folder from the same drive.</p><p>It is an early test version and is not signed, so your system may warn you when you open it.</p></details>
     </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2>Get Lapse.</h2>
+    <p>Free and open source. Still an early test version.</p>
+    <div class="systems">
+      <div>
+        <h3>Mac</h3>
+        <p>Apple silicon, macOS 14 or later</p>
+        <a class="button" href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse.dmg">Download for Mac</a>
+      </div>
+      <div>
+        <h3>Windows</h3>
+        <p>Installer, still in testing</p>
+        <a class="button" href="https://github.com/kyleooi443/Lapse/releases/latest/download/Lapse-Setup.exe">Download for Windows</a>
+      </div>
     </div>
   </section>
 </main>
 <footer>
   <img src="lockup.svg" width="154" height="48" alt="Lapse" loading="lazy">
-  <a class="button" href="https://github.com/kyleooi443/Lapse#get-lapse">Get Lapse on GitHub</a>
-  <p>Early test version for Mac and Windows.</p>
   <nav aria-label="Footer">
-    <a href="https://github.com/kyleooi443/Lapse">Code on GitHub</a>
+    <a href="https://github.com/kyleooi443/Lapse">GitHub</a>
     <a href="https://github.com/kyleooi443/Lapse/issues">Report a problem</a>
-    <a href="https://github.com/kyleooi443/Lapse/blob/main/LICENSE">MIT license</a>
+    <a href="https://github.com/kyleooi443/Lapse/blob/main/LICENSE">License</a>
   </nav>
 </footer>
 
@@ -222,6 +293,46 @@ $('.later').addEventListener('click', () => {
   const choice = $('.times :checked');
   if (choice) choice.checked = false;
   answer('Nothing scheduled. It stays.');
+});
+
+// The download list closes when you pick, press Escape or click elsewhere.
+const menu = $('.menu');
+addEventListener('click', (e) => { if (!e.target.closest('.menu summary')) menu.open = false; });
+menu.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !menu.open) return;
+  menu.open = false;
+  menu.firstElementChild.focus();
+});
+menu.addEventListener('focusout', (e) => { if (e.relatedTarget && !menu.contains(e.relatedTarget)) menu.open = false; });
+
+// The film plays without sound while it is in view. The button, or a click on the film, starts it again with sound.
+// With reduced motion, or where the browser blocks this, the button just says Play.
+const film = $('.film video'), play = $('.film button');
+film.controls = false;
+film.muted = true;
+play.hidden = false;
+film.addEventListener('playing', () => {
+  if (film.controls) return;
+  film.parentElement.classList.add('quiet');
+  play.lastChild.data = 'Sound';
+  play.ariaLabel = 'Play again with sound';
+  play.querySelector('path').setAttribute('d', 'M7.5 2.5v11L4 10.5H1.5v-5H4ZM10 5a4 4 0 0 1 0 6l1 1.2a5.5 5.5 0 0 0 0-8.4Z');
+});
+const seen = new IntersectionObserver(([{ isIntersecting }]) => {
+  if (!isIntersecting) film.pause();
+  else if (!calm.matches && !film.ended) film.play().catch(() => {});
+}, { threshold: .5 });
+seen.observe(film);
+film.parentElement.addEventListener('click', () => {
+  if (film.controls) return;
+  seen.disconnect();
+  film.controls = true;
+  film.tabIndex = 0;
+  film.focus({ preventScroll: true });
+  play.hidden = true;
+  film.muted = false;
+  film.currentTime = 0;
+  film.play();
 });
 
 // The ground of characters. It thins out to nothing as it rises.

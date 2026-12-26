@@ -1,6 +1,6 @@
 // An original score for the film, built from plain waves. 132 beats a minute, in C.
 import { writeFileSync } from 'node:fs';
-const SR = 48000, LEN = 22, N = SR * LEN, B = 60 / 132, TAU = Math.PI * 2;
+const SR = 48000, LEN = 26, N = SR * LEN, B = 60 / 132, TAU = Math.PI * 2;
 const bus = () => [new Float32Array(N), new Float32Array(N)];
 const dry = bus(), wet = bus(), soft = bus(); // soft = bass and pad, which duck under the kick
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -24,7 +24,7 @@ const CH = { F: [53, 57, 60, 64], G: [55, 59, 62, 67], Am: [57, 60, 64, 67], C: 
 const RIFF = [0, 2, 1, 3, 2, 1, 3, 2]; // sixteenths over two beats
 const riff = (t, c, g, oct = 12) => RIFF.forEach((n, k) => pluck(t + k * B / 4, CH[c][n] + oct, g * (k % 4 ? .75 : 1), k % 2 ? .35 : -.35, 8));
 
-const DROP = 8.2, UP = 10.93, LINE = 14.9, END = LINE + 8 * B;
+const CLICK = 8.2, DROP = CLICK + 6 * B, UP = DROP + 6 * B, GONE = CLICK + 6.7 + 6 * B, LINE = GONE + 6 * B, END = LINE + 8 * B;
 // "You download it. You forget it." A lone mallet and a snap.
 const lead = .477;
 [[0, 72], [1, 76], [1.5, 79], [3, 76]].forEach(([b, m]) => pluck(lead + b * B, m, .3));
@@ -32,24 +32,30 @@ const lead = .477;
 // Files flood in: the notes crowd.
 for (let k = 0; k < 24; k++) pluck(2.15 + k * .052, [60, 62, 64, 67, 69][k % 5] + 12 * Math.floor(k / 5) * .5 - (Math.floor(k / 5) % 2) * 6 + 12, .1 + k * .006, k % 2 ? .6 : -.6, 12);
 pluck(3.5, 57, .3, 0, 4); pluck(3.5, 64, .2, 0, 4);
-// "Now Lapse asks." The groove starts light.
-['F', 'G', 'Am', 'G'].forEach((c, i) => { const t = DROP - 8 * B + i * 2 * B; pad(t, 2 * B, CH[c], .03 + i * .008); riff(t, c, .1 + i * .015); bass(t, ROOT[c], B * .8, .26); bass(t + 1.5 * B, ROOT[c], B * .4, .22);
+// "Decide now." The groove starts light.
+['F', 'G', 'Am', 'G'].forEach((c, i) => { const t = CLICK - 8 * B + i * 2 * B; pad(t, 2 * B, CH[c], .03 + i * .008); riff(t, c, .1 + i * .015); bass(t, ROOT[c], B * .8, .26); bass(t + 1.5 * B, ROOT[c], B * .4, .22);
   snap(t + B, .3); for (let k = 0; k < 4; k++) hat(t + (k + .5) * B / 2, .05); });
-[0, 2, 4].forEach((b) => kick(DROP + (b - 8) * B, .5));
+[0, 2, 4].forEach((b) => kick(CLICK + (b - 8) * B, .5));
+// "Now forget it." Everything lets go: one long chord and a few slow notes.
+kick(CLICK, .5); bass(CLICK, 36, .5, .2); pad(CLICK, 6 * B, [60, 64, 67, 71], .06);
+[[0, 84], [1.5, 79], [3, 76], [4, 72]].forEach(([b, m], k) => pluck(CLICK + b * B, m, .2 - k * .025, k % 2 ? .3 : -.3, 2.6));
+[5, 5.5, 5.75].forEach((b, k) => snap(CLICK + b * B, .12 + k * .06));
 const groove = (t, chords, g = 1) => chords.forEach((c, i) => { const s = t + i * 2 * B; pad(s, 2 * B, CH[c], .06 * g); riff(s, c, .2 * g);
   [[0, .7, 0], [.75, .2, 12], [1, .4, 0], [1.5, .4, 7]].forEach(([b, d, up]) => bass(s + b * B, ROOT[c] + up, d * B, .44 * g));
   kick(s); kick(s + B); snap(s + B, .5); for (let k = 0; k < 4; k++) hat(s + (k + .5) * B / 2, .1 * g, k % 2 ? 40 : 80); });
-// Seven days run out: six beats, then a stop on "Time's up."
+// Seven days run out: six beats, then a stop on "Lapse remembers."
 groove(DROP, ['F', 'G', 'Am']);
 [0, 2, 3, 4, 4.5, 5, 5.5].forEach((b, k) => pluck(DROP + b * B, [72, 74, 76, 79, 81, 84, 88][k], .2 + k * .015, 0, 5));
 [4.5, 5.5, 5.75].forEach((b) => snap(DROP + b * B, .28));
 kick(UP, 1); bass(UP, 36, 1, .5); [60, 64, 67].forEach((m) => pluck(UP, m, .22, 0, 3)); snap(UP, .4);
 // The file falls apart: loose notes tumble down over a held chord.
-pad(11.75, 1.7, [57, 60, 64, 67], .05); pad(13.4, 1.5, [53, 57, 60, 67], .06);
+pad(UP + .82, 1.7, [57, 60, 64, 67], .05); 
 const fall = [96, 93, 91, 88, 91, 86, 84, 88, 84, 81, 79, 84, 79, 76, 74, 72, 76, 69, 72, 67];
-fall.forEach((m, k) => pluck(12.4 + k * .105 + rnd() * .03, m, .17 - k * .003, Math.sin(k * 2.1) * .7, 5));
+fall.forEach((m, k) => pluck(UP + 1.47 + k * .105 + rnd() * .03, m, .17 - k * .003, Math.sin(k * 2.1) * .7, 5));
+// "You never thought about it again." The same calm as before.
+pad(GONE - .3, 6 * B + .3, [53, 57, 60, 64], .06); [[.2, 81], [1.5, 76], [3, 72], [4, 79]].forEach(([b, m]) => pluck(GONE + b * B, m, .17, 0, 2.6));
 [4, 3, 2, 1].forEach((k) => snap(LINE - k * B / 4, .3 - k * .05));
-// "Decide now. Forget it later." Then one last hit as the button lands.
+// "Decide now. Forget it later." Then one last hit as the logo lands.
 groove(LINE, ['F', 'G', 'Em', 'Am'], 1.08);
 [[0, 84], [.75, 83], [1.5, 79], [2, 79], [2.75, 81], [3.5, 83], [4, 84], [5, 88], [6, 86], [7, 83]].forEach(([b, m]) => pluck(LINE + b * B, m, .2, .1, 4.5));
 kick(END, 1); snap(END, .45); bass(END, 36, 2.2, .46); pad(END, 3, [60, 64, 67, 71], .055); [60, 67, 72, 76, 84].forEach((m, k) => pluck(END + k * .018, m, .22, (k - 2) * .25, 2));
